@@ -145,14 +145,18 @@ func (s *Service) GetLiveState(slug string) (LiveDeviceState, bool) {
 	return st, ok
 }
 
-// MaskAllGlobalStealth immediately clears live coordinates for all devices in RAM
-// and emits privacy blackout events when global stealth is enabled.
+// MaskAllGlobalStealth immediately clears live coordinates for all currently unmasked
+// devices in RAM and emits privacy blackout events idempotently (no duplicate frames
+// for devices already masked in stealth).
 func (s *Service) MaskAllGlobalStealth() {
 	nowUnix := s.nowFn().Unix()
 	var masked []LiveDeviceState
 
 	s.liveMu.Lock()
 	for id, st := range s.live {
+		if st.PrivacyHidden && st.Status == StatusStealth && st.Lat == nil && st.Lon == nil {
+			continue
+		}
 		st.Status = StatusStealth
 		st.PrivacyHidden = true
 		st.Lat = nil
@@ -174,12 +178,16 @@ func (s *Service) MaskAllGlobalStealth() {
 	}
 }
 
-// MaskDeviceStealth immediately clears live coordinates for a single device in RAM.
+// MaskDeviceStealth immediately clears live coordinates for a single device in RAM
+// idempotently when not already masked in stealth.
 func (s *Service) MaskDeviceStealth(deviceID int64) {
 	nowUnix := s.nowFn().Unix()
+	var maskedState LiveDeviceState
+	shouldEmit := false
+
 	s.liveMu.Lock()
 	st, ok := s.live[deviceID]
-	if ok {
+	if ok && !(st.PrivacyHidden && st.Status == StatusStealth && st.Lat == nil && st.Lon == nil) {
 		st.Status = StatusStealth
 		st.PrivacyHidden = true
 		st.Lat = nil
@@ -190,12 +198,14 @@ func (s *Service) MaskDeviceStealth(deviceID int64) {
 		st.Accuracy = nil
 		st.UpdatedAt = nowUnix
 		s.live[deviceID] = st
+		maskedState = st
+		shouldEmit = true
 	}
 	s.liveMu.Unlock()
 
-	if ok {
+	if shouldEmit {
 		if sink := s.getEventSink(); sink != nil {
-			sink.OnPrivacyBlackout(st, privacy.ReasonDeviceStealth)
+			sink.OnPrivacyBlackout(maskedState, privacy.ReasonDeviceStealth)
 		}
 	}
 }

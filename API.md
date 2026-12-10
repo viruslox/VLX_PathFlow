@@ -200,6 +200,7 @@ The always-on Control API (used by `VLX_PathFlow_frontend` and optionally by `VL
 | Method & Path | Purpose |
 | :--- | :--- |
 | `GET /health` | Unauthenticated health check (`{"status":"ok"}`). |
+| `GET /api/ws` | Authenticated operator WebSocket stream (`mode=ops` forced; used by `VLX_PathFlow_frontend`). |
 | `GET /api/status` | Service health, active module flags (`ingest`, `hud_overlay`, `map_overlay`, `history`), `global_stealth`, connected WebSocket counts, and active device summary. |
 | `POST /api/module` | Enable/disable a module live and persist to `pathflow.settings` (`{"name":"map_overlay","enabled":false}`). |
 | `POST /api/stealth` | Toggle global stealth (`{"scope":"global","enabled":true}`) or per-device stealth (`{"device":"backpack-01","enabled":true}`). |

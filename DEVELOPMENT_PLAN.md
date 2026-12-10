@@ -101,7 +101,7 @@
 
 ---
 
-## Milestone 4 — Always-On Control API (`127.0.0.1:8780`)
+## Milestone 4 — Always-On Control API (`127.0.0.1:8780`) ✅
 
 **Goal:** Expose the full authenticated management REST API matching `VLX_ChatBridge` (`8760`) and `VLX_VisionBridge` (`8770`).
 

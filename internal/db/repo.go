@@ -290,6 +290,25 @@ func (s *Store) CreatePrivacyZone(ctx context.Context, deviceID int64, z privacy
 	return &z, nil
 }
 
+func (s *Store) CountPrivacyZonesByDevice(ctx context.Context) (map[int64]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT device_id, COUNT(*) FROM privacy_zones GROUP BY device_id`)
+	if err != nil {
+		return nil, fmt.Errorf("count privacy zones: %w", err)
+	}
+	defer rows.Close()
+
+	counts := make(map[int64]int)
+	for rows.Next() {
+		var devID int64
+		var cnt int
+		if err := rows.Scan(&devID, &cnt); err != nil {
+			return nil, err
+		}
+		counts[devID] = cnt
+	}
+	return counts, rows.Err()
+}
+
 func (s *Store) ListPrivacyZones(ctx context.Context, deviceID int64) ([]privacy.Zone, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, label, center_lat, center_lon, radius_km, effective_lat, effective_lon, enabled
