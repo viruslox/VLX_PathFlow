@@ -1,0 +1,39 @@
+# User configuration
+config/*.settings
+config/*.yaml
+config/*.conf
+!config/*.template
+!config/*.example
+
+# Runtime data
+var/
+*.db
+*.db-shm
+*.db-wal
+
+# Node / Frontend
+node_modules/
+frontend_app/node_modules/
+frontend_app/dist/
+frontend_app/.svelte-kit/
+npm-debug.log*
+
+# Go / Build artifacts
+VLX_PathFlow
+VLX_PathFlow_frontend
+internal/ui/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# IDEs / OS temp files
+.DS_Store
+.goutputstream-*
+.vscode/
+.idea/
+*.swp
+*~

@@ -1,0 +1,15 @@
+# VLX_PathFlow Frontend (private operations map & admin GUI) settings
+
+# Standalone web server binding (Apache reverse-proxy target)
+bind_address=0.0.0.0
+bind_port=8092
+
+# GUI credentials (BasicAuth required — there is NO public map by design)
+PF_GUI_USER=frontend
+PF_GUI_PASS=frontend
+
+# Backend control API (must match the control_api block in pathflow.settings)
+backend_address=127.0.0.1
+backend_port=8780
+backend_user=pathflow
+backend_pass=changeme

@@ -1,0 +1,86 @@
+# VLX PathFlow — Main Service Configuration Template
+# Deployed to: /opt/VLX_PathFlow/etc/pathflow.settings
+# Environment variables (e.g. ${ENV_VAR}) are supported and preserved on write.
+
+# VLX PathFlow User Profile
+pathflow_USER: "pathflow"
+pathflow_DIR: "/opt/VLX_PathFlow"
+
+database:
+  path: "/opt/VLX_PathFlow/var/pathflow.db"
+
+# Modular toggles — disable unused layers to minimize VPS & Chromium resource usage
+modules:
+  ingest_enabled: true           # Standard OsmAnd/Traccar (+ OwnTracks) HTTP telemetry ingest
+  hud_overlay_enabled: true      # Telemetry HUD overlay (1:1 replacement of legacy ChatBridge gps_overlay.html)
+  map_overlay_enabled: true      # Live Map overlay for VisionBridge / OBS (disable when only HUD is needed)
+  history_enabled: true          # Persist sanitized track points for recent breadcrumb trails
+
+server:
+  bind_address: "0.0.0.0"
+  port: 8010                     # Canonical port for telemetry ingest, WebSocket hub, and VisionBridge overlays
+  base_url: "https://track.example.com"  # External URL shown in device setup snippets / QR codes
+  path_prefix: "/changeme_key"   # Secret prefix protecting overlay & WebSocket URLs (no public map by design)
+  websocket_path: "/ws"
+  allowed_origins:
+    - "http://127.0.0.1:8010"
+    - "http://127.0.0.1:8092"
+    - "https://track.example.com"
+
+# Standard telemetry ingest normalization & abuse protection
+ingest:
+  # Default speed unit for classic OsmAnd query/form payloads when speed_unit is omitted.
+  # Per official Traccar OsmAnd spec this is "knots" (Traccar Client v9 nested JSON is always m/s).
+  osmand_default_speed_unit: "knots"   # knots | ms | kmh
+  # Enable optional OwnTracks HTTP endpoint (/api/v1/ingest/owntracks) alongside OsmAnd
+  owntracks_enabled: true
+  # Per-device rate limit (token bucket) for external send-only trackers
+  rate_limit_per_sec: 1.0
+  rate_limit_burst: 10
+  # Reject fixes older than this window for live marker updates (still allowed in history if valid)
+  max_clock_skew_seconds: 300
+
+# Fleet integration (VLX FrameFlow clients)
+fleet:
+  # Optional read-only link to FrameFlow Server peer registry for fast-lane fleet auto-mapping
+  frameflow_peers_file: "/opt/VLX_FrameFlow/etc/peers.yaml"
+  # Layer-3 MLVPN tunnel CIDRs trusted for registered FrameFlow fleet units
+  trusted_cidrs:
+    - "10.1.0.0/16"
+    - "127.0.0.1/32"
+  # Require per-device token even on trusted MLVPN subnets (recommended: false for zero-config MLVPN, true for strict mode)
+  require_token_on_trusted_cidr: false
+
+# Server-side privacy & exclusion zones (enforced BEFORE storage and WebSocket broadcast)
+privacy:
+  global_stealth: false          # Emergency kill-switch: hides all coordinates across all overlays immediately
+  stale_timeout_seconds: 120     # Mark device offline/stale after N seconds without updates
+  # Apply a deterministic pseudo-random center offset (0..max_jitter_ratio * radius_km) to prevent boundary-triangulation
+  zone_center_jitter: true
+  max_jitter_ratio: 0.25
+  # Retention window for sanitized track points when history_enabled is true (hours)
+  history_retention_hours: 24
+
+# Overlay rendering configuration
+overlays:
+  hud:
+    # Maintains 1:1 compatibility with legacy ChatBridge gps_overlay.html/js contract
+    event_type: "gps"
+    default_device: ""           # Optional fallback device slug when ?device= is omitted
+    default_speed_unit: "kmh"    # kmh | mph
+  map:
+    # MapLibre GL JS / Leaflet style or XYZ tile URL (avoid high-traffic OSM tile scraping)
+    style_url: "https://tiles.openfreemap.org/styles/liberty"
+    attribution: "© OpenFreeMap © OpenStreetMap contributors"
+    default_center: [45.4642, 9.1900]
+    default_zoom: 15
+    max_breadcrumb_points: 300
+    broadcast_interval_ms: 1000  # Throttle map marker broadcasts to save Chromium CPU/RAM
+
+# Always-on Management Control API (consumed by VLX_PathFlow_frontend & ChatBridge webhooks)
+control_api:
+  enable: true
+  bind_address: "127.0.0.1"
+  port: 8780
+  user: "pathflow"
+  pass: "changeme"
