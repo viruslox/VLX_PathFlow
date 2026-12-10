@@ -48,6 +48,7 @@ fleet:
   trusted_cidrs:
     - "10.1.0.0/16"
     - "127.0.0.1/32"
+    - "::1/128"
   # Require per-device token even on trusted MLVPN subnets (recommended: false for zero-config MLVPN, true for strict mode)
   require_token_on_trusted_cidr: false
 

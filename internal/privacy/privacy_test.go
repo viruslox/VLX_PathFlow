@@ -74,6 +74,23 @@ func TestComputeEffectiveCenterJitterGuarantees(t *testing.T) {
 	}
 }
 
+func TestComputeEffectiveCenterEdgePoints(t *testing.T) {
+	// Near North/South Poles and Antimeridian jitter must remain valid WGS84 and cover center
+	for _, pt := range [][2]float64{{89.95, 10.0}, {-89.95, -170.0}, {0.0, 179.99}, {0.0, -179.99}} {
+		eLat, eLon, err := ComputeEffectiveCenter(pt[0], pt[1], 5.0, true, 0.25)
+		if err != nil {
+			t.Fatalf("edge point %v failed: %v", pt, err)
+		}
+		if !ValidCoords(eLat, eLon) {
+			t.Fatalf("edge point %v produced invalid coords (%f, %f)", pt, eLat, eLon)
+		}
+		z := Zone{CenterLat: pt[0], CenterLon: pt[1], RadiusKm: 5.0, EffectiveLat: eLat, EffectiveLon: eLon, Enabled: true}
+		if !z.Contains(pt[0], pt[1]) {
+			t.Fatalf("edge point %v not covered by jittered zone", pt)
+		}
+	}
+}
+
 func TestComputeEffectiveCenterValidation(t *testing.T) {
 	if _, _, err := ComputeEffectiveCenter(95, 0, 1, true, 0.25); err == nil {
 		t.Error("expected error for lat > 90")

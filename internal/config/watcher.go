@@ -19,6 +19,7 @@ type ChangeHandler func(oldCfg, newCfg *Config)
 type Manager struct {
 	path string
 
+	writeMu  sync.Mutex
 	mu       sync.RWMutex
 	cfg      *Config
 	handlers []ChangeHandler
@@ -79,8 +80,12 @@ func (m *Manager) Reload() (*Config, error) {
 }
 
 // SetScalar persists a scalar key to disk (preserving comments and ${ENV} refs)
-// and reloads the active configuration immediately.
+// and reloads the active configuration immediately. Serialized via writeMu so
+// concurrent Control API toggles cannot clobber each other's edits.
 func (m *Manager) SetScalar(dotKey string, value any) (*Config, error) {
+	m.writeMu.Lock()
+	defer m.writeMu.Unlock()
+
 	if err := UpdateScalar(m.path, dotKey, value); err != nil {
 		return nil, err
 	}

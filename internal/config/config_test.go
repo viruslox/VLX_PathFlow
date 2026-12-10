@@ -65,6 +65,19 @@ control_api:
 		t.Fatalf("expected env expanded password, got %q", cfg.ControlAPI.Pass)
 	}
 
+	// Literal '$' without braces must NOT be stripped from passwords
+	litPath := filepath.Join(tmpDir, "literal.settings")
+	if err := os.WriteFile(litPath, []byte("control_api:\n  pass: \"my$ecret!Pass\"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	litCfg, err := LoadConfig(litPath)
+	if err != nil {
+		t.Fatalf("LoadConfig literal failed: %v", err)
+	}
+	if litCfg.ControlAPI.Pass != "my$ecret!Pass" {
+		t.Fatalf("literal '$' in password was corrupted: got %q", litCfg.ControlAPI.Pass)
+	}
+
 	// Reject quoted booleans
 	badPath := filepath.Join(tmpDir, "bad.settings")
 	if err := os.WriteFile(badPath, []byte("modules:\n  ingest_enabled: \"yes\"\n"), 0644); err != nil {
@@ -107,6 +120,9 @@ control_api:
 
 	if !strings.Contains(updatedStr, "# Header comment must survive") {
 		t.Errorf("header comment was lost:\n%s", updatedStr)
+	}
+	if !strings.Contains(updatedStr, "# inline comment") {
+		t.Errorf("inline comment was lost:\n%s", updatedStr)
 	}
 	if !strings.Contains(updatedStr, "${PF_PASS}") {
 		t.Errorf("${PF_PASS} reference was clobbered:\n%s", updatedStr)

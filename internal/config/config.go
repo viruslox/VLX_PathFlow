@@ -4,10 +4,22 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
+
+// envRefPattern matches only explicit ${VAR_NAME} placeholders so literal '$'
+// characters inside passwords or tokens are never silently stripped.
+var envRefPattern = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+
+func expandExplicitEnv(input string) string {
+	return envRefPattern.ReplaceAllStringFunc(input, func(match string) string {
+		name := match[2 : len(match)-1]
+		return os.Getenv(name)
+	})
+}
 
 // FlexBool unmarshals unquoted YAML booleans accepting both standard true/false
 // and ChatBridge-style yes/no, marshaling canonically as true/false.
@@ -145,7 +157,7 @@ func DefaultConfig() *Config {
 		},
 		Fleet: FleetConfig{
 			FrameFlowPeersFile:        "/opt/VLX_FrameFlow/etc/peers.yaml",
-			TrustedCIDRs:              []string{"10.1.0.0/16", "127.0.0.1/32"},
+			TrustedCIDRs:              []string{"10.1.0.0/16", "127.0.0.1/32", "::1/128"},
 			RequireTokenOnTrustedCIDR: false,
 		},
 		Privacy: PrivacyConfig{
@@ -209,7 +221,7 @@ func LoadConfig(path string) (*Config, error) {
 		return nil, fmt.Errorf("failed to read config file %s: %w", path, err)
 	}
 
-	expanded := os.ExpandEnv(string(data))
+	expanded := expandExplicitEnv(string(data))
 	cfg := DefaultConfig()
 	if err := yaml.Unmarshal([]byte(expanded), cfg); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal config %s: %w", path, err)
