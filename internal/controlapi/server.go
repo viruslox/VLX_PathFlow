@@ -323,13 +323,20 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 		snap = s.ingestSvc.Snapshot()
 	}
 
+	globalStealth := false
+	if s.cfgMgr != nil {
+		globalStealth = bool(s.cfgMgr.Current().Privacy.GlobalStealth)
+	}
+
 	out := make([]deviceResponse, 0, len(devices))
 	for _, d := range devices {
 		status := ingest.StatusOffline
-		hidden := d.Stealth
+		hidden := globalStealth || d.Stealth
 		if st, ok := snap[d.Slug]; ok {
 			status = st.Status
-			hidden = st.PrivacyHidden
+			hidden = st.PrivacyHidden || globalStealth || d.Stealth
+		} else if hidden {
+			status = ingest.StatusStealth
 		}
 		out = append(out, deviceResponse{
 			Device:        d,
@@ -435,7 +442,7 @@ func (s *Server) handleUpdateDevice(w http.ResponseWriter, r *http.Request) {
 			s.ingestSvc.SyncDeviceMetadata(*updated)
 			if updated.Stealth && !prev.Stealth {
 				s.ingestSvc.MaskDeviceStealth(updated.ID)
-			} else if (updated.DisplayName != prev.DisplayName || updated.Color != prev.Color) && s.hub != nil {
+			} else if (updated.DisplayName != prev.DisplayName || updated.Color != prev.Color || (!prev.IncludeInAll && updated.IncludeInAll)) && s.hub != nil {
 				if st, ok := s.ingestSvc.GetLiveState(updated.Slug); ok && !st.PrivacyHidden {
 					s.hub.OnPositionUpdate(st)
 				}
@@ -771,9 +778,20 @@ func (s *Server) handleUpdateTeam(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteTeam(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
-	if err := s.store.DeleteTeam(r.Context(), slug); err != nil {
+	ctx := r.Context()
+	prevTeam, err := s.store.GetTeamBySlug(ctx, slug)
+	if err != nil {
 		writeStoreError(w, err)
 		return
+	}
+	if err := s.store.DeleteTeam(ctx, slug); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if s.hub != nil {
+		for _, member := range prevTeam.Members {
+			s.hub.BroadcastScopeRevoked(member, slug, false)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"deleted": slug})
 }
@@ -801,8 +819,12 @@ func (s *Server) handleSetTeamMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Notify team map overlays immediately for any removed devices
+	// Notify team map overlays immediately for removed and newly added devices
 	if s.hub != nil {
+		oldSet := make(map[string]struct{}, len(prevTeam.Members))
+		for _, m := range prevTeam.Members {
+			oldSet[m] = struct{}{}
+		}
 		newSet := make(map[string]struct{}, len(members))
 		for _, m := range members {
 			newSet[m] = struct{}{}
@@ -810,6 +832,15 @@ func (s *Server) handleSetTeamMembers(w http.ResponseWriter, r *http.Request) {
 		for _, oldMember := range prevTeam.Members {
 			if _, stillIn := newSet[oldMember]; !stillIn {
 				s.hub.BroadcastScopeRevoked(oldMember, slug, false)
+			}
+		}
+		if s.ingestSvc != nil {
+			for _, newMember := range members {
+				if _, wasIn := oldSet[newMember]; !wasIn {
+					if st, ok := s.ingestSvc.GetLiveState(newMember); ok && !st.PrivacyHidden {
+						s.hub.OnPositionUpdate(st)
+					}
+				}
 			}
 		}
 	}

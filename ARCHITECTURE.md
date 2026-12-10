@@ -69,10 +69,7 @@ The reference deployment is a **single VPS** that co-hosts FrameFlow Server, Pat
 
 ## VLX Stream Flow contracts
 
-> These five contracts are **normative for the 4-service ecosystem** and are designed to be kept in lockstep across `VLX_FrameFlow`, `VLX_PathFlow`, `VLX_VisionBridge`, and `VLX_ChatBridge`.
-
-> [!NOTE]
-> **Transition from legacy 3-service topology:** Previously, `VLX_FrameFlow` POSTed raw JSON to `VLX_ChatBridge` (`POST /api/gps` on port `8000`) and ChatBridge served `gps_overlay.html`. Under the 4-service topology, GPS ingestion and all geospatial/telemetry overlays move **completely** to `VLX_PathFlow` (port `8010`), `VLX_FrameFlow`'s GPS sender is reworked to emit standard OsmAnd HTTP, and legacy GPS code is removed from `VLX_ChatBridge`.
+> These five contracts are **normative for the whole ecosystem** and are reproduced verbatim in each project's `ARCHITECTURE.md`. Change them in lockstep across all four repositories.
 
 ### Canonical port & endpoint map
 
@@ -83,9 +80,9 @@ The reference deployment is a **single VPS** that co-hosts FrameFlow Server, Pat
 | FrameFlow | Frontend (Svelte) | `8080` | Control panel + telemetry WS `/ws` |
 | FrameFlow | MediaMTX ingest | SRT `8890` · RTMP `1935` · RTMPS `1936` · WebRTC `8889` · API `127.0.0.1:9997` | `cameraman` / `wificam` paths |
 | FrameFlow | gpsd | `1198` | local SBC GPS daemon |
-| **PathFlow** | **Ingest & Overlay Server** | **`8010`** | **OsmAnd/Traccar HTTP ingest, WS `/ws`, `/overlay/hud`, `/overlay/map`** |
-| **PathFlow** | **Control API** | **`127.0.0.1:8780`** | **management REST (Basic Auth)** |
-| **PathFlow** | **Frontend (Svelte)** | **`8092`** | **Private ops map & admin GUI → Control API** |
+| PathFlow | Ingest & Overlay Server | `8010` | OsmAnd/Traccar HTTP ingest, WS `/ws`, `/overlay/hud`, `/overlay/map` |
+| PathFlow | Control API | `127.0.0.1:8780` | management REST (Basic Auth) |
+| PathFlow | Frontend (Svelte) | `8092` | Private ops map & admin GUI → Control API |
 | ChatBridge | Server (chat/alert overlays) | `8000` | alerts, chat, emotes, scenes overlays |
 | ChatBridge | Control API | `127.0.0.1:8760` | management REST |
 | ChatBridge | Frontend (Svelte) | `8090` | GUI → control API |
@@ -96,8 +93,7 @@ The reference deployment is a **single VPS** that co-hosts FrameFlow Server, Pat
 | VisionBridge | Connector | `/tmp/vlx_control.sock` | IPC **listener** ← ChatBridge |
 | VisionBridge | MediaMTX egress | RTMP `1999` · RTMPS `1937` · SRT `8891` | `streamout` restream |
 
-> [!WARNING]
-> **Co-location deconfliction:** on the single-VPS reference topology all four services occupy non-overlapping default ports: Ingest/Overlays (`8000` ChatBridge, `8010` PathFlow), Control APIs (`8760` ChatBridge, `8770` VisionBridge, `8780` PathFlow), and Web GUIs (`8080` FrameFlow, `8090` ChatBridge, `8091` VisionBridge, `8092` PathFlow).
+> ⚠️ **Co-location deconfliction:** on the single-VPS reference topology the FrameFlow ingest MediaMTX (`1936` / `8890`) and the VisionBridge egress MediaMTX (`1937` / `8891`) use distinct default RTMPS and SRT ports, and all four services use non-overlapping HTTP/API/GUI ports (`8000`/`8010`, `8760`/`8770`/`8780`, `8080`/`8090`/`8091`/`8092`).
 
 ### 1. Connector (IPC) contract — ChatBridge → VisionBridge
 
@@ -126,27 +122,29 @@ POST http://127.0.0.1:9090/api/v1/relay/<path>      →  MLVPN  →  SBC /api/<p
 POST http://127.0.0.1:9090/api/v1/peer/<id>/<path>  →  MLVPN  →  peer SBC /api/<path>
 ```
 
+Valid `<path>` verbs (Client API): `frameflow/client/{start,stop,status,reset}`, `frameflow/ap/{start,stop,status}`, `frameflow/bonding/{start,stop,status}`, `cameraman/{start,stop,status,list-dev}`, `mediamtx/{start,stop,status}`, `gps/{start,stop,status}`. Example: `POST /api/v1/relay/cameraman/start` with `{"device":"V1A1"}` (1-based video/audio index; `V0A1` is audio-only with placeholder video).
+
 ### 3. GPS telemetry contract — FrameFlow & External Trackers → PathFlow
 
-All telemetry sources push positions using the **OsmAnd / Traccar HTTP standard** (`GET` or `POST /api/v1/ingest/osmand`, default port `8010`), with optional **OwnTracks HTTP** (`POST /api/v1/ingest/owntracks`) normalizing into the same canonical internal `Fix` (`m/s`, meters, UTC):
+The SBC GPS sender reads local `gpsd` (`TPV` reports on port `1198`) and pushes standard **OsmAnd / Traccar HTTP** telemetry (default every `GPS_INTERVAL_SEC=5` s) to `gps_target_url` (typically `http://10.1.10.1:8010/api/v1/ingest/osmand` over MLVPN):
 
 ```text
-POST http://10.1.10.1:8010/api/v1/ingest/osmand?id=backpack-01&lat=45.4642&lon=9.1900&altitude=120.5&speed=12.3&speed_unit=ms&bearing=84.2&accuracy=5.2&timestamp=1700000000
+POST http://10.1.10.1:8010/api/v1/ingest/osmand?id=backpack-01&lat=45.464200&lon=9.190000&altitude=120.50&speed=12.300&speed_unit=ms&bearing=84.20&accuracy=5.20&timestamp=2026-12-10T12:00:00Z
 ```
 
-- **Standard clients (Android / iOS):** supports all three official Traccar OsmAnd wire formats transparently — Classic OsmAnd query/form (`GET`/`POST`, speed in **knots** by default), **Modern Traccar Client v9+ nested JSON** (`device_id` + `location.coords`, speed in **`m/s`**, `battery.level` `0..1`, single or batched offline array), and Flat OsmAnd JSON — plus optional OwnTracks HTTP (`_type: "location"`).
-- **Fleet fast-lane (`VLX_FrameFlow`):** SBC clients read local `gpsd` (`TPV` reports on port `1198`) and send the same OsmAnd HTTP payload (`speed_unit=ms`) over the encrypted MLVPN tunnel (`10.1.<10+slot>.x`). On trusted MLVPN CIDRs, PathFlow maps registered fleet peers directly (optionally synced with `peers.yaml`) and ingests extra `vlx_*` fields (e.g. `epx`, bonding/camera status).
+- `id` is `GPS_DEVICE_ID` (matching the fleet peer slug in `peers.yaml`; defaults to the SBC hostname).
+- Optional `GPS_TOKEN` is sent via `X-PathFlow-Token`; on trusted MLVPN CIDRs (`10.1.0.0/16`), PathFlow authenticates registered FrameFlow fleet units directly.
+- PathFlow enforces per-device server-side exclusion zones before storing history or broadcasting to overlays.
+- External Android/iOS trackers normalize into the same canonical `Fix` (`m/s`, meters, UTC) via Classic OsmAnd query/form (`GET`/`POST`, knots default), Modern Traccar Client v9+ nested JSON (`m/s`, single or batched array), Flat OsmAnd JSON, or OwnTracks HTTP (`POST /api/v1/ingest/owntracks`).
 
 ### 4. Media-path contract — FrameFlow → VisionBridge
 
-SBC cameras → FrameFlow Client FFmpeg **SRT (bonded, MLVPN)** → FrameFlow Server **MediaMTX** (`cameraman`/`wificam`, SRT `8890`, zero-drop `/offline` fallback) → VisionBridge consumes the feed as a **Chromium Z-layer** → VisionBridge composites and restreams onward.
+SBC cameras → FrameFlow Client FFmpeg **SRT (bonded, MLVPN)** → FrameFlow Server **MediaMTX** (`cameraman`/`wificam`, SRT `8890`, zero-drop `/offline` fallback) → VisionBridge consumes the feed as a **Chromium Z-layer** (a WebRTC/WHEP or iframe URL pointing at the ingest MediaMTX) → VisionBridge composites and restreams onward.
 
 ### 5. Geospatial overlay & control contract — PathFlow ↔ VisionBridge / ChatBridge
 
-- **PathFlow → VisionBridge:** VisionBridge loads PathFlow overlays as standard Chromium Z-layers (`<iframe>`):
-  - **Telemetry HUD (1:1 replacement of legacy ChatBridge `gps_overlay.html`):** `http://127.0.0.1:8010/<path_prefix>/overlay/hud?device=<slug>&speed=1&alt=1&pos=1`
-  - **Live Map overlay:** `http://127.0.0.1:8010/<path_prefix>/overlay/map?device=<slug>` (or `?team=<slug>` or `?scope=all`)
-- **ChatBridge → PathFlow:** ChatBridge can issue HTTP webhooks to `http://127.0.0.1:8780/api/…` (Basic Auth) to trigger emergency stealth/pause, toggle `hud_overlay_enabled` / `map_overlay_enabled`, or combine a PathFlow action with a VisionBridge IPC `overlay@layerN` switch in a single `multi_action` command.
+- **PathFlow → VisionBridge:** VisionBridge loads PathFlow's independently toggleable Telemetry HUD (`/overlay/hud?device=<slug>&speed=1&alt=1&pos=1`) and Live Map (`/overlay/map?device=<slug>|team=<slug>|scope=all`) as Chromium Z-layers on `127.0.0.1:8010` under the secret `path_prefix`.
+- **ChatBridge → PathFlow:** ChatBridge can trigger stealth mode or toggle PathFlow overlay modules via authenticated HTTP webhooks to `http://127.0.0.1:8780/api/…`.
 
 ---
 

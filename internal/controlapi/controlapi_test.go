@@ -415,4 +415,68 @@ func TestOpsWSIdempotentStealthDisableEvictionAndDeterministicPositions(t *testi
 	if _, dup, err := conn.ReadMessage(); err == nil {
 		t.Fatalf("unexpected duplicate frame after global stealth: %s", string(dup))
 	}
+
+	// 4. Create a brand-new offline device while global_stealth is active: GET /api/devices must report privacy_hidden=true
+	cRec := env.doAuthReq(t, http.MethodPost, "/api/devices", `{"slug":"offline-dev","display_name":"Offline Dev","kind":"external"}`)
+	if cRec.Code != http.StatusCreated {
+		t.Fatalf("create offline-dev failed: %d", cRec.Code)
+	}
+	listRec := env.doAuthReq(t, http.MethodGet, "/api/devices", "")
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("list devices failed: %d", listRec.Code)
+	}
+	var listResp struct {
+		Devices []struct {
+			Slug          string `json:"slug"`
+			LiveStatus    string `json:"live_status"`
+			PrivacyHidden bool   `json:"privacy_hidden"`
+		} `json:"devices"`
+	}
+	_ = json.Unmarshal(listRec.Body.Bytes(), &listResp)
+	foundOffline := false
+	for _, d := range listResp.Devices {
+		if d.Slug == "offline-dev" {
+			foundOffline = true
+			if !d.PrivacyHidden || d.LiveStatus != "stealth" {
+				t.Fatalf("expected offline-dev under global stealth to have privacy_hidden=true and live_status=stealth, got %+v", d)
+			}
+		}
+	}
+	if !foundOffline {
+		t.Fatalf("offline-dev not found in /api/devices")
+	}
+
+	// 5. Deleting a team must broadcast scope_revoked to team-scoped WebSocket overlays
+	tRec := env.doAuthReq(t, http.MethodPost, "/api/teams", `{"slug":"alpha","name":"Alpha"}`)
+	if tRec.Code != http.StatusCreated {
+		t.Fatalf("create team alpha failed: %d", tRec.Code)
+	}
+	mRec := env.doAuthReq(t, http.MethodPut, "/api/teams/alpha/members", `{"devices":["a-dev"]}`)
+	if mRec.Code != http.StatusOK {
+		t.Fatalf("set team members failed: %d", mRec.Code)
+	}
+	wsSrv := httptest.NewServer(http.HandlerFunc(env.hub.ServeWS))
+	t.Cleanup(wsSrv.Close)
+	teamWSURL := "ws" + strings.TrimPrefix(wsSrv.URL, "http") + "/ws?team=alpha"
+	teamConn, _, err := websocket.DefaultDialer.Dial(teamWSURL, nil)
+	if err != nil {
+		t.Fatalf("team ws dial failed: %v", err)
+	}
+	defer func() { _ = teamConn.Close() }()
+	_, _, _ = teamConn.ReadMessage() // initial snapshot
+
+	delRec := env.doAuthReq(t, http.MethodDelete, "/api/teams/alpha", "")
+	if delRec.Code != http.StatusOK {
+		t.Fatalf("delete team alpha failed: %d", delRec.Code)
+	}
+	var revMsg ws.MapEventEnvelope
+	_ = teamConn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, revRaw, err := teamConn.ReadMessage()
+	if err != nil {
+		t.Fatalf("expected scope_revoked on team deletion: %v", err)
+	}
+	_ = json.Unmarshal(revRaw, &revMsg)
+	if revMsg.Type != "device_removed" || revMsg.Slug != "a-dev" {
+		t.Fatalf("unexpected team deletion WS event: %+v", revMsg)
+	}
 }

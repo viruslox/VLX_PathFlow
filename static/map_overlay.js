@@ -84,6 +84,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const existing = map.getSource(srcId);
         if (existing) {
             existing.setData(geojson);
+            if (map.getLayer(srcId)) {
+                map.setPaintProperty(srcId, "line-color", color || "#1f6f5c");
+            }
         } else {
             map.addSource(srcId, { type: "geojson", data: geojson });
             map.addLayer({

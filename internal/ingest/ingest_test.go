@@ -603,6 +603,45 @@ func TestClockSkewZeroTimestampBatchCapAndReevaluatePrivacy(t *testing.T) {
 	}
 }
 
+func TestStaleFixBeyondClockSkewStoredInHistoryWithoutMutatingLive(t *testing.T) {
+	svc, store, _, sink := setupIngestTest(t)
+	ctx := context.Background()
+
+	dev, token, err := store.CreateDevice(ctx, db.Device{
+		Slug:    "buffered-dev",
+		Kind:    db.DeviceKindExternal,
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Send a fix 2 hours old (exceeds max_clock_skew_seconds=300)
+	oldTS := time.Now().UTC().Unix() - 7200
+	req := httptest.NewRequest(http.MethodGet,
+		"/api/v1/ingest/osmand?id="+token+"&lat=45.4642&lon=9.1900&timestamp="+itoa(oldTS), nil)
+	req.RemoteAddr = "203.0.113.55:4444"
+	rec := httptest.NewRecorder()
+	svc.HandleOsmAnd(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for old buffered fix, got %d", rec.Code)
+	}
+
+	// Live state must NOT be populated and WS sink must NOT fire
+	if _, exists := svc.GetLiveState("buffered-dev"); exists {
+		t.Fatalf("expected fix older than max_clock_skew_seconds not to mutate live marker")
+	}
+	if len(sink.updates) != 0 {
+		t.Fatalf("expected 0 live broadcasts for old buffered fix, got %d", len(sink.updates))
+	}
+
+	// History table MUST still record the valid fix
+	hist, err := store.GetRecentPositions(ctx, dev.ID, 10)
+	if err != nil || len(hist) != 1 || hist[0].RecordedAt != oldTS {
+		t.Fatalf("expected old fix persisted in history with RecordedAt=%d, got %+v err=%v", oldTS, hist, err)
+	}
+}
+
 func itoa(v int64) string {
 	return strconv.FormatInt(v, 10)
 }

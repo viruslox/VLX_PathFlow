@@ -117,10 +117,16 @@
     }
   }
 
+  let lastCatalogSignature = "";
   $effect(() => {
-    devices;
-    teams;
-    refreshURLs();
+    const sig =
+      devices.map((d) => d.slug).join(",") +
+      "|" +
+      teams.map((t) => t.slug).join(",");
+    if (sig !== lastCatalogSignature) {
+      lastCatalogSignature = sig;
+      refreshURLs();
+    }
   });
 </script>
 

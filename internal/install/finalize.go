@@ -53,6 +53,16 @@ func finalizeInstallation(etcDir, baseDir, chosenUser string, frontendInstalled 
 		fmt.Println("Ownership changed successfully.")
 	}
 
+	// Best-effort: add chosenUser to the frameflow group if present on the host so
+	// /opt/VLX_FrameFlow/etc/peers.yaml remains readable even under stricter permissions.
+	if err := exec.Command("getent", "group", "frameflow").Run(); err == nil {
+		if err := exec.Command("usermod", "-a", "-G", "frameflow", chosenUser).Run(); err != nil {
+			log.Printf("Warning: Failed to add '%s' to 'frameflow' group: %v", chosenUser, err)
+		} else {
+			fmt.Printf("Added user '%s' to 'frameflow' group for peers.yaml access.\n", chosenUser)
+		}
+	}
+
 	// Install & enable systemd services
 	installSystemdUnit(
 		"/etc/systemd/system/pathflow.service",
@@ -167,7 +177,7 @@ func UpdateSettingIfDefault(settingsPath, key, value, defaultVal string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(settingsPath, out, 0640)
+	return writeFileAtomic(settingsPath, out, 0640)
 }
 
 func retrieveScalarValue(mapping *yaml.Node, keys []string) string {

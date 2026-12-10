@@ -453,6 +453,9 @@ func (s *Service) applyFix(ctx context.Context, cfg *config.Config, dev *db.Devi
 	if cfg.Ingest.MaxClockSkewSeconds > 0 && recUnix > maxFuture {
 		recUnix = nowUnix
 	}
+	// Reject fixes older than max_clock_skew_seconds from mutating the live marker
+	// (they are still allowed into position history after passing the privacy gate).
+	tooOldForLive := cfg.Ingest.MaxClockSkewSeconds > 0 && (nowUnix-recUnix) > int64(cfg.Ingest.MaxClockSkewSeconds)
 	_ = s.store.TouchDeviceLastSeen(ctx, dev.ID, nowUnix)
 
 	// Strictly non-bypassable server-side privacy gate BEFORE storage and broadcast
@@ -463,30 +466,32 @@ func (s *Service) applyFix(ctx context.Context, cfg *config.Config, dev *db.Devi
 			status = StatusStealth
 		}
 
-		// Update live state to masked only if this fix is at least as recent as the current live fix
+		// Update live state to masked only if this fix is within the live window and at least as recent as the current live fix
 		shouldEmit := false
 		var blackoutState LiveDeviceState
 
-		s.liveMu.Lock()
-		prev, exists := s.live[dev.ID]
-		if !exists || recUnix >= prev.UpdatedAt {
-			blackoutState = LiveDeviceState{
-				DeviceID:      dev.ID,
-				Slug:          dev.Slug,
-				DisplayName:   dev.DisplayName,
-				Kind:          dev.Kind,
-				Color:         dev.Color,
-				IncludeInAll:  dev.IncludeInAll,
-				Status:        status,
-				PrivacyHidden: true,
-				Battery:       fix.Battery,
-				Charging:      fix.Charging,
-				UpdatedAt:     recUnix,
+		if !tooOldForLive {
+			s.liveMu.Lock()
+			prev, exists := s.live[dev.ID]
+			if !exists || recUnix >= prev.UpdatedAt {
+				blackoutState = LiveDeviceState{
+					DeviceID:      dev.ID,
+					Slug:          dev.Slug,
+					DisplayName:   dev.DisplayName,
+					Kind:          dev.Kind,
+					Color:         dev.Color,
+					IncludeInAll:  dev.IncludeInAll,
+					Status:        status,
+					PrivacyHidden: true,
+					Battery:       fix.Battery,
+					Charging:      fix.Charging,
+					UpdatedAt:     recUnix,
+				}
+				s.live[dev.ID] = blackoutState
+				shouldEmit = true
 			}
-			s.live[dev.ID] = blackoutState
-			shouldEmit = true
+			s.liveMu.Unlock()
 		}
-		s.liveMu.Unlock()
 
 		if shouldEmit {
 			if sink := s.getEventSink(); sink != nil {
@@ -509,6 +514,10 @@ func (s *Service) applyFix(ctx context.Context, cfg *config.Config, dev *db.Devi
 			Battery:    fix.Battery,
 			RecordedAt: recUnix,
 		})
+	}
+
+	if tooOldForLive {
+		return
 	}
 
 	// Guard live marker against out-of-order offline buffered fixes

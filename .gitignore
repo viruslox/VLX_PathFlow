@@ -19,6 +19,8 @@ frontend_app/.svelte-kit/
 npm-debug.log*
 
 # Go / Build artifacts
+build/
+bin/
 VLX_PathFlow
 VLX_PathFlow_frontend
 internal/ui/dist/

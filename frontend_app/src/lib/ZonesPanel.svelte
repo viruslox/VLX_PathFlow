@@ -195,8 +195,9 @@
   });
 
   $effect(() => {
-    if (!selectedSlug && devices.length > 0) {
-      selectedSlug = devices[0].slug;
+    const exists = devices.some((d) => d.slug === selectedSlug);
+    if (!exists) {
+      selectedSlug = devices.length > 0 ? devices[0].slug : "";
     }
   });
 

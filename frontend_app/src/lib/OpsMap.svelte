@@ -123,6 +123,9 @@
           const src = map.getSource(id);
           if (src) {
             src.setData(geojson);
+            if (map.getLayer(id)) {
+              map.setPaintProperty(id, "line-color", item.color || "#1f6f5c");
+            }
           } else {
             map.addSource(id, { type: "geojson", data: geojson });
             map.addLayer({
