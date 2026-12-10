@@ -75,7 +75,7 @@
 
 ---
 
-## Milestone 3 — Scoped WebSocket Hub & Modular VisionBridge Overlays
+## Milestone 3 — Scoped WebSocket Hub & Modular VisionBridge Overlays ✅
 
 **Goal:** Deliver both independently toggleable broadcast layers (HUD 1:1 replacement + Live Map) ready to drop into `VLX_VisionBridge` Chromium Z-layers.
 

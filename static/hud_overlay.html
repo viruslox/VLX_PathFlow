@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>VLX PathFlow — GPS Telemetry HUD</title>
+    <script>
+        window.VLX_CONFIG = {
+            WEBSOCKET_PATH: "{{.WebsocketPath}}",
+            ASSET_PREFIX: "{{.AssetPrefix}}",
+            GPS_EVENT_TYPE: "{{.GPSEventType}}",
+            DEFAULT_DEVICE: "{{.DefaultDevice}}",
+            DEFAULT_SPEED_UNIT: "{{.DefaultSpeedUnit}}"
+        };
+    </script>
+    <link rel="stylesheet" href="{{.AssetPrefix}}/static/overlay.css">
+    <style>
+        body {
+            background-color: transparent;
+            color: #ffffff;
+            font-family: 'Courier New', Courier, monospace;
+            font-weight: bold;
+            font-size: 24px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
+            margin: 0;
+            padding: 15px;
+            overflow: hidden;
+        }
+        .gps-box {
+            margin-bottom: 8px;
+        }
+        .gps-value {
+            color: #00ffcc;
+        }
+        .gps-value.masked {
+            color: #ff922b;
+        }
+    </style>
+</head>
+<body>
+    <div id="gps-container">
+        <div id="box-speed" class="gps-box" style="display: none;">
+            SPEED: <span id="val-speed" class="gps-value">0.0</span> <span id="unit-speed">km/h</span>
+        </div>
+
+        <div id="box-alt" class="gps-box" style="display: none;">
+            ALT: <span id="val-alt" class="gps-value">0.0</span> m
+        </div>
+
+        <div id="box-pos" class="gps-box" style="display: none;">
+            POS: <span id="val-pos" class="gps-value">0.00000, 0.00000</span>
+        </div>
+    </div>
+
+    <script src="{{.AssetPrefix}}/static/hud_overlay.js"></script>
+</body>
+</html>
