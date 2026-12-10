@@ -9,8 +9,6 @@ VLX PathFlow is a modular Go backend paired with an embedded Svelte 5 private op
 
 - Full system design & inter-service contracts: **[ARCHITECTURE.md](ARCHITECTURE.md)**
 - Telemetry ingest, overlays, and Control API reference: **[API.md](API.md)**
-- Milestone-by-milestone roadmap & ecosystem migration plan: **[DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md)**
-- Design decision record (Italian): **[MEMORIALE.md](MEMORIALE.md)**
 
 ---
 
@@ -120,14 +118,14 @@ cd VLX_PathFlow
 ./build.sh
 ```
 
-Target deployment (once Milestone 6 installer is implemented — run directly as `root`, no `sudo` required):
+Deploy directly as `root` (no `sudo` required):
 
 ```bash
 # As root:
 ./VLX_PathFlow install
 ```
 
-The installer mirrors `VLX_ChatBridge`'s installer workflow: it creates `/opt/VLX_PathFlow/{bin,etc,var,static}`, copies both binaries and static overlay templates, merges `.settings` files without overwriting existing customizations, prompts to create or select the dedicated unprivileged system user (default `pathflow`), initializes SQLite, sets directory ownership, and installs/enables the systemd units.
+The installer mirrors `VLX_ChatBridge`'s installer workflow: it creates `/opt/VLX_PathFlow/{bin,etc,var,static}`, copies both binaries and static overlay templates, merges `.settings` files without overwriting existing customizations, generates a fresh random `server.path_prefix` on first install, prompts to create or select the dedicated unprivileged system user (default `pathflow`), initializes SQLite, sets directory ownership, and installs/enables `pathflow.service` and `pathflow-frontend.service`.
 
 ---
 
@@ -154,7 +152,7 @@ Seeded from [`config/frontend.settings.template`](config/frontend.settings.templ
 
 ## Reverse proxy (Apache)
 
-Expose **only** the authenticated private GUI and the write-only OsmAnd ingest endpoint publicly over HTTPS; keep VisionBridge overlays on `127.0.0.1:8010`:
+Expose **only** the authenticated private GUI and the write-only standard ingest endpoints publicly over HTTPS; keep VisionBridge overlays strictly local on `127.0.0.1:8010`. A complete vhost template is provided in [`config/apache-pathflow.conf.example`](config/apache-pathflow.conf.example):
 
 ```apache
 # ===== PathFlow Private Operations GUI + Live WS (frontend :8092) =====

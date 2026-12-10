@@ -69,10 +69,10 @@ The reference deployment is a **single VPS** that co-hosts FrameFlow Server, Pat
 
 ## VLX Stream Flow contracts
 
-> These five contracts are **normative for the 4-service ecosystem**. When PathFlow reaches the ecosystem migration milestone (see [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md)), these contract updates are propagated in lockstep to `VLX_FrameFlow`, `VLX_ChatBridge`, and `VLX_VisionBridge`.
+> These five contracts are **normative for the 4-service ecosystem** and are designed to be kept in lockstep across `VLX_FrameFlow`, `VLX_PathFlow`, `VLX_VisionBridge`, and `VLX_ChatBridge`.
 
 > [!NOTE]
-> **Transition from legacy 3-service topology:** Previously, `VLX_FrameFlow` POSTed raw JSON to `VLX_ChatBridge` (`POST /api/gps` on port `8000`) and ChatBridge served `gps_overlay.html`. Under the 4-service topology, GPS ingestion and all geospatial/telemetry overlays move **completely** to `VLX_PathFlow` (port `8010`), and GPS code is removed from `VLX_ChatBridge`.
+> **Transition from legacy 3-service topology:** Previously, `VLX_FrameFlow` POSTed raw JSON to `VLX_ChatBridge` (`POST /api/gps` on port `8000`) and ChatBridge served `gps_overlay.html`. Under the 4-service topology, GPS ingestion and all geospatial/telemetry overlays move **completely** to `VLX_PathFlow` (port `8010`), `VLX_FrameFlow`'s GPS sender is reworked to emit standard OsmAnd HTTP, and legacy GPS code is removed from `VLX_ChatBridge`.
 
 ### Canonical port & endpoint map
 
@@ -155,7 +155,7 @@ SBC cameras → FrameFlow Client FFmpeg **SRT (bonded, MLVPN)** → FrameFlow Se
 PathFlow is intentionally designed as a **single-operator, private-map platform** (comparable to a transport fleet dispatcher or a broadcast control room):
 
 - **No public viewer map:** Viewers never connect directly to PathFlow. They see maps and telemetry exclusively as composited layers inside the broadcast stream via VisionBridge. This eliminates public traffic spikes, tile-server quota abuse, self-registration flows, and unauthorized scraping.
-- **Single operator ("gestore"):** One authenticated administrator operates the private Svelte 5 Operations Map & Admin GUI (`VLX_PathFlow_frontend`, port `8092`) to manage devices, teams, exclusion zones, module toggles, and VisionBridge overlay URLs.
+- **Single operator:** One authenticated administrator operates the private Svelte 5 Operations Map & Admin GUI (`VLX_PathFlow_frontend`, port `8092`) to manage devices, teams, exclusion zones, module toggles, and VisionBridge overlay URLs.
 - **Two device classes:**
   1. **`frameflow` (Fleet):** SBC units running `VLX_FrameFlow` (e.g., IRL backpacks, fleet vehicles). Wired over MLVPN (`10.1.<10+slot>.x`), optionally auto-discovered from FrameFlow Server's `peers.yaml`.
   2. **`external` (Send-Only):** Android/iOS smartphones or GPS trackers carried by race participants, guests, or extra staff. They receive an isolated write-only ingest ID/token for an OsmAnd-compatible app; they **cannot** query maps, see other devices, or access the operator panel.
@@ -273,6 +273,14 @@ PathFlow loads `/opt/VLX_PathFlow/etc/pathflow.settings` (overridable via `CONFI
 - **"Build as User, Install as Root" (no `sudo`):** `build.sh` refuses root; installation is executed directly as `root` via `./VLX_PathFlow install` (mirroring `VLX_ChatBridge/internal/core/install`). The installer creates `/opt/VLX_PathFlow/{bin,etc,var,static}`, copies binaries and static assets, merges `.settings` templates preserving user values, interactively creates or selects the dedicated unprivileged user (default `pathflow`), initializes SQLite, applies `chown -R`, and installs/enables systemd units running as that unprivileged user.
 - **Write-only external tokens:** external tracker tokens are stored hashed (or high-entropy random secrets compared in constant time) and authorize **only** `POST`/`GET` ingestion for their single bound device.
 - **No unauthenticated read surface:** the operator GUI requires Basic Auth; overlay & WebSocket URLs require the secret `server.path_prefix` (and are normally reached strictly over `127.0.0.1:8010` from co-located `VLX_VisionBridge`).
+
+## Design decisions & rationale
+
+- **Why OsmAnd / Traccar HTTP (plus OwnTracks) instead of exposing `gpsd`:** `gpsd` remains the local hardware daemon on `VLX_FrameFlow` SBCs (port `1198`), where it excels at talking to USB/UART GPS receivers. It is not suited as a multi-device Internet ingest protocol (no auth, pull/watch TCP model). Adopting **OsmAnd / Traccar HTTP** (classic query/form, Traccar Client v9+ Flutter nested JSON single & batched, and flat JSON) plus optional **OwnTracks HTTP** lets any Android/iOS participant send positions out-of-the-box with free open-source apps while keeping `VLX_FrameFlow` on the exact same unified standard over MLVPN.
+- **Why private-only, single-operator:** Exposing a public live map to viewers introduces self-registration, multi-tenant ACLs, tile-server throttling, and scraping risks. Viewers consume maps and telemetry strictly as composited broadcast layers inside `VLX_VisionBridge`, while one authenticated operator manages fleet units, send-only external trackers, teams, and exclusion zones.
+- **Why server-side circular exclusion zones with center jitter:** Circular zones (`center_lat`, `center_lon`, `radius_km`) are fast to configure visually and evaluated via Haversine before persistence and broadcast. Applying a persisted `crypto/rand` offset (`zone_center_jitter`) prevents boundary-triangulation of sensitive addresses while mathematically guaranteeing the configured center stays strictly inside the exclusion circle.
+- **Why independently toggleable HUD and Map overlays:** Headless Chromium rendering in `VLX_VisionBridge` pays a CPU/RAM cost for WebGL map rendering and tile fetching. Decoupling `/overlay/hud` (a zero-map 1:1 replacement of legacy ChatBridge `gps_overlay.html`) from `/overlay/map` allows disabling either layer live (serving blank transparent HTML and closing active overlay WebSockets) to reclaim VPS resources.
+- **Why root-run installer without `sudo`:** Mirrors `VLX_ChatBridge/internal/core/install` — builds run unprivileged (`./build.sh` refuses root), and installation runs directly as `root` via `./VLX_PathFlow install`, creating `/opt/VLX_PathFlow`, atomically replacing binaries (no `ETXTBSY`), merging `.settings` without clobbering user edits, provisioning the unprivileged `pathflow` user, and enabling `pathflow.service` + `pathflow-frontend.service`.
 
 ## Filesystem structure
 

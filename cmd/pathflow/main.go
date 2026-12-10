@@ -17,11 +17,12 @@ import (
 	"github.com/viruslox/vlx_pathflow/internal/controlapi"
 	"github.com/viruslox/vlx_pathflow/internal/db"
 	"github.com/viruslox/vlx_pathflow/internal/ingest"
+	"github.com/viruslox/vlx_pathflow/internal/install"
 	"github.com/viruslox/vlx_pathflow/internal/overlays"
 	"github.com/viruslox/vlx_pathflow/internal/ws"
 )
 
-const version = "0.5.0-dev"
+const version = "0.6.0-dev"
 
 func main() {
 	if len(os.Args) > 1 {
@@ -30,8 +31,8 @@ func main() {
 			fmt.Printf("VLX_PathFlow %s — Geospatial & Telemetry tier (VLX Stream Flow ecosystem)\n", version)
 			return
 		case "install":
-			fmt.Println("VLX_PathFlow installer is scheduled for Milestone 6 (internal/install).")
-			os.Exit(1)
+			install.Run()
+			return
 		}
 	}
 

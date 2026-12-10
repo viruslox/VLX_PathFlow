@@ -1,0 +1,41 @@
+# VLX PathFlow — Example Apache reverse-proxy vhost
+#
+# Security model (Private-Only, Single Operator):
+#   1. /pathflow/        -> Private Operations Map & Admin GUI (VLX_PathFlow_frontend :8092, Basic Auth)
+#                           Includes WebSocket upgrade for /pathflow/api/ws (live operator map).
+#   2. /api/v1/ingest/   -> Write-only standard telemetry ingest (OsmAnd/Traccar + OwnTracks, :8010)
+#                           Authenticated per device via write-only ingest tokens.
+#   3. VisionBridge overlays (/overlay/hud, /overlay/map) stay strictly local on 127.0.0.1:8010
+#      and are NEVER exposed publicly through Apache.
+#
+# Required Apache modules:
+#   a2enmod ssl proxy proxy_http proxy_wstunnel rewrite headers
+
+<VirtualHost *:443>
+    ServerName track.example.com
+
+    SSLEngine on
+    SSLCertificateFile    /etc/ssl/certs/pathflow.crt
+    SSLCertificateKeyFile /etc/ssl/private/pathflow.key
+
+    ProxyPreserveHost On
+    RequestHeader set X-Forwarded-Proto "https"
+
+    # ===== 1. Private Operations GUI + Operator WebSocket (:8092) =====
+    RedirectMatch ^/pathflow$ /pathflow/
+    ProxyPass        /pathflow/                   http://127.0.0.1:8092/ upgrade=websocket
+    ProxyPassReverse /pathflow/                   http://127.0.0.1:8092/
+
+    # ===== 2. External Standard Telemetry Ingest (send-only :8010) =====
+    # Serves /api/v1/ingest/osmand (Traccar Client, GPSLogger, OsmAnd)
+    # and    /api/v1/ingest/owntracks (OwnTracks HTTP)
+    ProxyPass        /api/v1/ingest/              http://127.0.0.1:8010/api/v1/ingest/
+    ProxyPassReverse /api/v1/ingest/              http://127.0.0.1:8010/api/v1/ingest/
+</VirtualHost>
+
+# Optional plain HTTP -> HTTPS redirect
+<VirtualHost *:80>
+    ServerName track.example.com
+    RewriteEngine On
+    RewriteRule ^/(.*)$ https://%{HTTP_HOST}/$1 [R=301,L]
+</VirtualHost>

@@ -16,7 +16,7 @@ import (
 	"github.com/viruslox/vlx_pathflow/internal/ui"
 )
 
-const version = "0.5.0-dev"
+const version = "0.6.0-dev"
 
 func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "-v" || os.Args[1] == "version") {
