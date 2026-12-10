@@ -21,7 +21,7 @@ import (
 	"github.com/viruslox/vlx_pathflow/internal/ws"
 )
 
-const version = "0.4.0-dev"
+const version = "0.5.0-dev"
 
 func main() {
 	if len(os.Args) > 1 {

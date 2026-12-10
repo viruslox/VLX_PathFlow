@@ -120,7 +120,7 @@
 
 ---
 
-## Milestone 5 — Private Operations Map & Admin GUI (`VLX_PathFlow_frontend`)
+## Milestone 5 — Private Operations Map & Admin GUI (`VLX_PathFlow_frontend`) ✅
 
 **Goal:** Deliver a single-operator Svelte 5 web application embedded into `VLX_PathFlow_frontend` (port `8092`), visually consistent with `VLX_ChatBridge_frontend` and `VLX_VisionBridge_frontend`.
 

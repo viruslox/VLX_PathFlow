@@ -157,9 +157,9 @@ Seeded from [`config/frontend.settings.template`](config/frontend.settings.templ
 Expose **only** the authenticated private GUI and the write-only OsmAnd ingest endpoint publicly over HTTPS; keep VisionBridge overlays on `127.0.0.1:8010`:
 
 ```apache
-# ===== PathFlow Private Operations GUI (frontend :8092) =====
+# ===== PathFlow Private Operations GUI + Live WS (frontend :8092) =====
 RedirectMatch ^/pathflow$ /pathflow/
-ProxyPass        /pathflow/                   http://127.0.0.1:8092/
+ProxyPass        /pathflow/                   http://127.0.0.1:8092/ upgrade=websocket
 ProxyPassReverse /pathflow/                   http://127.0.0.1:8092/
 
 # ===== PathFlow External Standard Ingest (send-only :8010 — OsmAnd/Traccar + OwnTracks) =====
