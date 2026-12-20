@@ -29,7 +29,7 @@ func Open(path string) (*Store, error) {
 	if !isMemory {
 		dir := filepath.Dir(path)
 		if dir != "" && dir != "." {
-			if err := os.MkdirAll(dir, 0755); err != nil {
+			if err := os.MkdirAll(dir, 0750); err != nil {
 				return nil, fmt.Errorf("create database dir %s: %w", dir, err)
 			}
 		}
