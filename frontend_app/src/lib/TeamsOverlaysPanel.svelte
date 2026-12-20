@@ -84,12 +84,9 @@
   function formatHUD(rawUrl) {
     try {
       const u = new URL(rawUrl);
-      u.searchParams.delete("speed");
-      u.searchParams.delete("alt");
-      u.searchParams.delete("pos");
-      if (hudSpeed) u.searchParams.set("speed", "1");
-      if (hudAlt) u.searchParams.set("alt", "1");
-      if (hudPos) u.searchParams.set("pos", "1");
+      u.searchParams.set("speed", hudSpeed ? "1" : "0");
+      u.searchParams.set("alt", hudAlt ? "1" : "0");
+      u.searchParams.set("pos", hudPos ? "1" : "0");
       u.searchParams.set("unit", hudUnit);
       return u.toString();
     } catch (_) {

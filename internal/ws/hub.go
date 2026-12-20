@@ -88,8 +88,31 @@ type client struct {
 	scopeAll   bool   // true for scope=all (include_in_all opt-in)
 	wantTrail  bool
 
-	mu     sync.Mutex
-	closed bool
+	mu         sync.Mutex
+	closed     bool
+	knownSlugs map[string]bool
+}
+
+func (c *client) markKnownSlug(slug string) {
+	c.mu.Lock()
+	if c.knownSlugs == nil {
+		c.knownSlugs = make(map[string]bool)
+	}
+	c.knownSlugs[slug] = true
+	c.mu.Unlock()
+}
+
+func (c *client) hasKnownSlug(slug string) bool {
+	c.mu.Lock()
+	ok := c.knownSlugs[slug]
+	c.mu.Unlock()
+	return ok
+}
+
+func (c *client) forgetKnownSlug(slug string) {
+	c.mu.Lock()
+	delete(c.knownSlugs, slug)
+	c.mu.Unlock()
 }
 
 func (c *client) enqueue(payload []byte) {
@@ -222,10 +245,15 @@ func (h *Hub) BroadcastDeviceRemoved(slug string) {
 		case ModeOps:
 			c.enqueue(frame)
 		case ModeMap:
-			// Never leak unrelated slugs to single-device clients
-			if c.deviceSlug != "" && c.deviceSlug != slug {
+			// Never leak unrelated slugs to single-device, team, or scope=all clients.
+			if c.deviceSlug != "" {
+				if c.deviceSlug != slug {
+					continue
+				}
+			} else if !c.hasKnownSlug(slug) {
 				continue
 			}
+			c.forgetKnownSlug(slug)
 			c.enqueue(frame)
 		case ModeHUD:
 			if h.matchesHUD(cfg, c, slug) {
@@ -314,6 +342,20 @@ func (h *Hub) OnPrivacyBlackout(state ingest.LiveDeviceState, reason privacy.Rea
 	h.broadcastState(cfg, state, "privacy_blackout", string(reason), true)
 }
 
+// BroadcastMetadataUpdate pushes operator metadata or scope additions immediately
+// (bypassing map broadcast throttling) without disturbing staleSet or emitting
+// spurious HUD GPS frames for stale devices.
+func (h *Hub) BroadcastMetadataUpdate(state ingest.LiveDeviceState) {
+	cfg := h.cfgMgr.Current()
+	evType := "position_update"
+	reason := ""
+	if state.Status == ingest.StatusStale {
+		evType = "device_stale"
+		reason = "stale"
+	}
+	h.broadcastState(cfg, state, evType, reason, true)
+}
+
 func (h *Hub) broadcastState(cfg *config.Config, state ingest.LiveDeviceState, mapEventType, reason string, allowMapPush bool) {
 	hudEnabled := bool(cfg.Modules.HUDOverlayEnabled)
 	mapEnabled := bool(cfg.Modules.MapOverlayEnabled)
@@ -336,7 +378,7 @@ func (h *Hub) broadcastState(cfg *config.Config, state ingest.LiveDeviceState, m
 	for _, c := range clients {
 		switch c.mode {
 		case ModeHUD:
-			if !hudEnabled {
+			if !hudEnabled || mapEventType == "device_stale" {
 				continue
 			}
 			if !h.matchesHUD(cfg, c, state.Slug) {
@@ -357,6 +399,7 @@ func (h *Hub) broadcastState(cfg *config.Config, state ingest.LiveDeviceState, m
 			if mapPayload == nil {
 				mapPayload = marshalMapFrame(mapEventType, state, reason)
 			}
+			c.markKnownSlug(state.Slug)
 			c.enqueue(mapPayload)
 
 		case ModeOps:
@@ -532,19 +575,54 @@ func (h *Hub) serveWS(w http.ResponseWriter, r *http.Request, forceOps bool) {
 		teamSlug:   teamSlug,
 		scopeAll:   scopeAll,
 		wantTrail:  wantTrail,
+		knownSlugs: make(map[string]bool),
 	}
 
+	// Pre-fetch trails outside h.mu, then atomically re-validate against the latest
+	// in-memory live snapshot, enqueue the initial snapshot first, and register the
+	// client under h.mu.Lock() so a concurrent privacy_blackout can NEVER overtake
+	// or be overwritten by a stale unmasked initial snapshot.
+	prefetchedTrails := h.prefetchSnapshotTrails(cfg, c)
+
 	h.mu.Lock()
+	h.enqueueInitialSnapshotLocked(cfg, c, prefetchedTrails)
 	h.clients[c] = struct{}{}
 	h.mu.Unlock()
-
-	h.sendInitialSnapshot(cfg, c)
 
 	go c.writePump()
 	go c.readPump()
 }
 
-func (h *Hub) sendInitialSnapshot(cfg *config.Config, c *client) {
+func (h *Hub) prefetchSnapshotTrails(cfg *config.Config, c *client) map[string][]TrailPoint {
+	if h.ingestSvc == nil || c.mode == ModeHUD || !c.wantTrail || !bool(cfg.Modules.HistoryEnabled) || h.store == nil {
+		return nil
+	}
+	snap := h.ingestSvc.Snapshot()
+	teamCache := make(map[string]map[string]struct{})
+	trails := make(map[string][]TrailPoint)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	for _, st := range snap {
+		if c.mode == ModeMap && !h.matchesMapScope(c, st, teamCache) {
+			continue
+		}
+		if st.PrivacyHidden || st.DeviceID <= 0 {
+			continue
+		}
+		pts, err := h.store.GetRecentPositions(ctx, st.DeviceID, cfg.Overlays.Map.MaxBreadcrumbPoints)
+		if err == nil && len(pts) > 0 {
+			tp := make([]TrailPoint, 0, len(pts))
+			for _, p := range pts {
+				tp = append(tp, TrailPoint{Lat: p.Lat, Lon: p.Lon, RecordedAt: p.RecordedAt})
+			}
+			trails[st.Slug] = tp
+		}
+	}
+	return trails
+}
+
+func (h *Hub) enqueueInitialSnapshotLocked(cfg *config.Config, c *client, prefetchedTrails map[string][]TrailPoint) {
 	if h.ingestSvc == nil {
 		return
 	}
@@ -564,12 +642,9 @@ func (h *Hub) sendInitialSnapshot(cfg *config.Config, c *client) {
 	teamCache := make(map[string]map[string]struct{})
 	devices := make([]ingest.LiveDeviceState, 0, len(snap))
 	var trails map[string][]TrailPoint
-	if c.wantTrail && bool(cfg.Modules.HistoryEnabled) && h.store != nil {
+	if prefetchedTrails != nil {
 		trails = make(map[string][]TrailPoint)
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
 
 	for _, st := range snap {
 		if c.mode == ModeMap && !h.matchesMapScope(c, st, teamCache) {
@@ -582,15 +657,13 @@ func (h *Hub) sendInitialSnapshot(cfg *config.Config, c *client) {
 			st.SpeedMS = nil
 			st.Bearing = nil
 			st.Accuracy = nil
-		} else if trails != nil && st.DeviceID > 0 {
-			pts, err := h.store.GetRecentPositions(ctx, st.DeviceID, cfg.Overlays.Map.MaxBreadcrumbPoints)
-			if err == nil && len(pts) > 0 {
-				tp := make([]TrailPoint, 0, len(pts))
-				for _, p := range pts {
-					tp = append(tp, TrailPoint{Lat: p.Lat, Lon: p.Lon, RecordedAt: p.RecordedAt})
-				}
+		} else if trails != nil {
+			if tp, ok := prefetchedTrails[st.Slug]; ok {
 				trails[st.Slug] = tp
 			}
+		}
+		if c.mode == ModeMap {
+			c.markKnownSlug(st.Slug)
 		}
 		devices = append(devices, st)
 	}

@@ -6,9 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -105,7 +107,7 @@ func main() {
 	mainMux.Handle("/", overlaySrv.Handler())
 
 	mainHTTP := &http.Server{
-		Addr:              fmt.Sprintf("%s:%d", cfg.Server.BindAddress, cfg.Server.Port),
+		Addr:              net.JoinHostPort(cfg.Server.BindAddress, strconv.Itoa(cfg.Server.Port)),
 		Handler:           mainMux,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -114,7 +116,7 @@ func main() {
 	var ctrlHTTP *http.Server
 	if bool(cfg.ControlAPI.Enable) {
 		ctrlHTTP = &http.Server{
-			Addr:              fmt.Sprintf("%s:%d", cfg.ControlAPI.BindAddress, cfg.ControlAPI.Port),
+			Addr:              net.JoinHostPort(cfg.ControlAPI.BindAddress, strconv.Itoa(cfg.ControlAPI.Port)),
 			Handler:           ctrlSrv.Handler(),
 			ReadHeaderTimeout: 10 * time.Second,
 		}

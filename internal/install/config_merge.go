@@ -73,9 +73,8 @@ func MergeKeyValueContent(templateStr, targetStr string) string {
 	userLinesByKey := make(map[string]string)
 	for _, l := range targetLines {
 		if key, ok := extractKeyValKey(l); ok {
-			if _, exists := userLinesByKey[key]; !exists {
-				userLinesByKey[key] = l
-			}
+			// Last occurrence wins, matching cmd/frontend/config.go runtime parsing
+			userLinesByKey[key] = l
 		}
 	}
 

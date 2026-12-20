@@ -522,10 +522,10 @@ func TestSyncFleetPeersFromFrameFlowYAML(t *testing.T) {
 		t.Fatalf("expected explicit override 10.1.99.2, got %+v err=%v", d5, err)
 	}
 
-	// Second sync is idempotent (0 created, 3 updated)
+	// Second sync is idempotent (0 created, 0 updated when unchanged)
 	res2, err := SyncFleetPeers(ctx, store, peersPath)
-	if err != nil || res2.Created != 0 || res2.Updated != 3 {
-		t.Fatalf("expected idempotent second sync, got %+v err=%v", res2, err)
+	if err != nil || res2.Created != 0 || res2.Updated != 0 {
+		t.Fatalf("expected idempotent second sync (0 created, 0 updated), got %+v err=%v", res2, err)
 	}
 }
 

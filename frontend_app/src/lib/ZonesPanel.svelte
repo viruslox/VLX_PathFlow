@@ -91,17 +91,23 @@
     }
   }
 
+  let zoneLoadSeq = 0;
+
   async function loadZonesForDevice() {
-    if (!selectedSlug) {
+    const reqSeq = ++zoneLoadSeq;
+    const slugSnapshot = selectedSlug;
+    if (!slugSnapshot) {
       zones = [];
       return;
     }
     error = "";
     try {
-      const res = await listZones(selectedSlug);
+      const res = await listZones(slugSnapshot);
+      if (reqSeq !== zoneLoadSeq || slugSnapshot !== selectedSlug) return;
       zones = res.zones || [];
       redrawCircles();
     } catch (err) {
+      if (reqSeq !== zoneLoadSeq) return;
       error = err.message || String(err);
     }
   }
@@ -164,8 +170,9 @@
       selectedSlug = devices[0].slug;
     }
     if (typeof maplibregl === "undefined") return;
-    const defLat = Array.isArray(mapConfig.default_center) ? mapConfig.default_center[0] : 45.4642;
-    const defLon = Array.isArray(mapConfig.default_center) ? mapConfig.default_center[1] : 9.19;
+    const hasCenter = Array.isArray(mapConfig.default_center) && mapConfig.default_center.length === 2;
+    const defLat = hasCenter ? mapConfig.default_center[0] : 45.4642;
+    const defLon = hasCenter ? mapConfig.default_center[1] : 9.19;
     centerLat = defLat;
     centerLon = defLon;
 

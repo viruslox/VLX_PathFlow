@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -33,13 +34,13 @@ func main() {
 	}
 	cfg := loadFrontendConfig(cfgPath)
 
-	backend := "http://" + cfg.BackendAddr + ":" + cfg.BackendPort
+	backend := "http://" + net.JoinHostPort(cfg.BackendAddr, cfg.BackendPort)
 	handler, err := buildFrontendHandler(cfg, ui.Handler())
 	if err != nil {
 		log.Fatalf("invalid backend configuration %q: %v", backend, err)
 	}
 
-	bind := cfg.BindAddr + ":" + cfg.BindPort
+	bind := net.JoinHostPort(cfg.BindAddr, cfg.BindPort)
 	srv := &http.Server{
 		Addr:              bind,
 		Handler:           handler,
@@ -53,7 +54,7 @@ func main() {
 }
 
 func buildFrontendHandler(cfg frontendConfig, spaHandler http.Handler) (http.Handler, error) {
-	backend := "http://" + cfg.BackendAddr + ":" + cfg.BackendPort
+	backend := "http://" + net.JoinHostPort(cfg.BackendAddr, cfg.BackendPort)
 	target, err := url.Parse(backend)
 	if err != nil {
 		return nil, err
@@ -73,6 +74,8 @@ func buildFrontendHandler(cfg frontendConfig, spaHandler http.Handler) (http.Han
 		r.Host = target.Host
 		if backendAuth != "" {
 			r.Header.Set("Authorization", backendAuth)
+		} else {
+			r.Header.Del("Authorization")
 		}
 		// Keep WebSocket Origin aligned with the local Control API target after the
 		// frontend has already verified Basic Auth and same-origin for browser requests.
@@ -122,11 +125,16 @@ func withSameOriginWSCheck(next http.Handler) http.Handler {
 }
 
 // withGUIAuth enforces Basic Auth across the private operations GUI (no public map),
-// exempting only /health.
+// exempting only /health. Fails closed when credentials are unconfigured.
 func withGUIAuth(user, pass string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if user == "" || r.URL.Path == "/health" {
+		if r.URL.Path == "/health" {
 			next.ServeHTTP(w, r)
+			return
+		}
+		if strings.TrimSpace(user) == "" || pass == "" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="VLX_PathFlow GUI"`)
+			http.Error(w, "gui credentials not configured", http.StatusUnauthorized)
 			return
 		}
 		u, p, ok := r.BasicAuth()

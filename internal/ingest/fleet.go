@@ -95,13 +95,14 @@ func SyncFleetPeers(ctx context.Context, store *db.Store, peersPath string) (*Fl
 		Slugs: make([]string, 0, len(peers)),
 	}
 	for _, peer := range peers {
+		prev, prevErr := store.GetDeviceBySlug(ctx, peer.Slug)
 		_, created, err := store.UpsertFleetDevice(ctx, peer.Slug, peer.Slug, peer.ClientTunIP)
 		if err != nil {
 			return nil, fmt.Errorf("upsert fleet peer %q: %w", peer.Slug, err)
 		}
 		if created {
 			res.Created++
-		} else {
+		} else if prevErr == nil && (prev.MLVPNIP != peer.ClientTunIP || prev.Kind != db.DeviceKindFrameFlow) {
 			res.Updated++
 		}
 		res.Slugs = append(res.Slugs, peer.Slug)

@@ -3,11 +3,13 @@ package install
 import (
 	"bufio"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -217,39 +219,43 @@ func RunDoctor(opts DeployOptions, serviceUser string, isUpdate bool) []Finding 
 		if raw, rErr := os.ReadFile(frontendSettings); rErr == nil {
 			for _, line := range strings.Split(string(raw), "\n") {
 				t := strings.TrimSpace(line)
-				if strings.HasPrefix(t, "bind_address=") && (strings.HasSuffix(t, "=0.0.0.0") || strings.HasSuffix(t, "=::")) {
-					findings = append(findings, Finding{
-						Severity: SeverityWarn,
-						Area:     "security",
-						Message:  "frontend.settings binds to 0.0.0.0/:: (recommended: 127.0.0.1)",
-						Hint:     "Set bind_address=127.0.0.1 in " + frontendSettings,
-					})
+				if idx := strings.IndexByte(t, '='); idx > 0 && !strings.HasPrefix(t, "#") {
+					k := strings.TrimSpace(t[:idx])
+					v := strings.Trim(strings.TrimSpace(t[idx+1:]), "\"'")
+					if k == "bind_address" && (v == "0.0.0.0" || v == "::") {
+						findings = append(findings, Finding{
+							Severity: SeverityWarn,
+							Area:     "security",
+							Message:  "frontend.settings binds to 0.0.0.0/:: (recommended: 127.0.0.1)",
+							Hint:     "Set bind_address=127.0.0.1 in " + frontendSettings,
+						})
+					}
 				}
 			}
 		}
 	}
 
-	// 5. Check group membership (serviceUser in frameflow group if group exists)
-	if serviceUser != "" {
-		if fg, err := user.LookupGroup("frameflow"); err == nil && fg != nil {
-			if !userInGroup(serviceUser, "frameflow") {
+	// 5. Check group membership (effectiveUser in frameflow group if group exists)
+	effectiveUser := serviceUser
+	if effectiveUser == "" {
+		effectiveUser = "pathflow"
+	}
+	if fg, err := user.LookupGroup("frameflow"); err == nil && fg != nil {
+		if _, uErr := user.Lookup(effectiveUser); uErr == nil {
+			if !userInGroup(effectiveUser, "frameflow") {
 				findings = append(findings, Finding{
 					Severity: SeverityWarn,
 					Area:     "groups",
-					Message:  fmt.Sprintf("User '%s' is not in 'frameflow' group (needed to read peers.yaml)", serviceUser),
-					Hint:     "Will run usermod -a -G frameflow " + serviceUser + " during deploy",
+					Message:  fmt.Sprintf("User '%s' is not in 'frameflow' group (needed to read peers.yaml)", effectiveUser),
+					Hint:     "Will run usermod -a -G frameflow " + effectiveUser + " during deploy",
 				})
 			} else {
-				findings = append(findings, Finding{Severity: SeverityOK, Area: "groups", Message: fmt.Sprintf("User '%s' belongs to 'frameflow' group", serviceUser)})
+				findings = append(findings, Finding{Severity: SeverityOK, Area: "groups", Message: fmt.Sprintf("User '%s' belongs to 'frameflow' group", effectiveUser)})
 			}
 		}
 	}
 
 	// 6. Check systemd unit drift
-	effectiveUser := serviceUser
-	if effectiveUser == "" {
-		effectiveUser = "pathflow"
-	}
 	checkUnitDrift(&findings, filepath.Join(opts.SystemdDir, "pathflow.service"),
 		GenerateBackendSystemdUnit(opts.BaseDir, settingsPath, effectiveUser))
 	if _, err := os.Stat(filepath.Join(opts.SystemdDir, "pathflow-frontend.service")); err == nil {
@@ -371,10 +377,15 @@ func startAndVerifyServices(units []string, healthURL string) error {
 	}
 	if healthURL != "" && len(failed) == 0 {
 		client := &http.Client{Timeout: 3 * time.Second}
-		if resp, err := client.Get(healthURL); err == nil {
+		resp, err := client.Get(healthURL)
+		if err != nil {
+			fmt.Printf("  [WARN] Health probe %s failed: %v\n", healthURL, err)
+		} else {
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
 				fmt.Printf("  [OK] Health probe %s -> 200 OK\n", healthURL)
+			} else {
+				fmt.Printf("  [WARN] Health probe %s returned HTTP %d\n", healthURL, resp.StatusCode)
 			}
 		}
 	}
@@ -392,7 +403,7 @@ func RunDeploy(opts DeployOptions) error {
 
 	// Stage 1: Root check
 	if os.Geteuid() != 0 {
-		return fmt.Errorf("deploy must be run as root (switch to root with 'su -' and run ./deploy)")
+		return fmt.Errorf("deploy must be run as root (switch to root with 'su -' and run /path/to/VLX_PathFlow/deploy)")
 	}
 
 	isUpdate, existingUser := DetectInstallMode(opts.BaseDir, opts.SystemdDir)
@@ -499,9 +510,17 @@ func RunDeploy(opts DeployOptions) error {
 	chosenUser := existingUser
 	if chosenUser == "" {
 		if opts.AutoYes {
-			chosenUser = ensureUserNonInteractive("pathflow")
+			var uErr error
+			chosenUser, uErr = ensureUserNonInteractive("pathflow")
+			if uErr != nil {
+				return uErr
+			}
 		} else {
-			chosenUser = promptAndManageUser()
+			var uErr error
+			chosenUser, uErr = promptAndManageUser()
+			if uErr != nil {
+				return uErr
+			}
 		}
 	} else {
 		fmt.Printf("Preserving existing service user: %s\n", chosenUser)
@@ -512,7 +531,10 @@ func RunDeploy(opts DeployOptions) error {
 	// Stage 5: Post-flight Doctor + Start Services
 	fmt.Println("\n--- Post-Deploy Verification ---")
 	postFindings := RunDoctor(opts, chosenUser, true)
-	printFindings(postFindings)
+	postErrors, _ := printFindings(postFindings)
+	if postErrors > 0 {
+		return fmt.Errorf("post-deploy verification found %d error(s)", postErrors)
+	}
 
 	if opts.NoStart {
 		fmt.Println("\nSkipping service start (--no-start).")
@@ -541,8 +563,10 @@ func RunDeploy(opts DeployOptions) error {
 			bind := cfg.ControlAPI.BindAddress
 			if bind == "" || bind == "0.0.0.0" {
 				bind = "127.0.0.1"
+			} else if bind == "::" {
+				bind = "::1"
 			}
-			healthURL = fmt.Sprintf("http://%s:%d/health", bind, cfg.ControlAPI.Port)
+			healthURL = fmt.Sprintf("http://%s/health", net.JoinHostPort(bind, strconv.Itoa(cfg.ControlAPI.Port)))
 		}
 		if err := startAndVerifyServices(toStart, healthURL); err != nil {
 			return err
@@ -553,9 +577,11 @@ func RunDeploy(opts DeployOptions) error {
 	return nil
 }
 
-func ensureUserNonInteractive(username string) string {
+func ensureUserNonInteractive(username string) (string, error) {
 	if err := exec.Command("id", "-u", username).Run(); err != nil {
-		_ = exec.Command("useradd", "-r", "-m", "-s", "/bin/bash", username).Run()
+		if addErr := exec.Command("useradd", "-r", "-m", "-s", "/bin/bash", username).Run(); addErr != nil {
+			return "", fmt.Errorf("failed to create user %s: %w", username, addErr)
+		}
 	}
-	return username
+	return username, nil
 }

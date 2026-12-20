@@ -7,13 +7,24 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/viruslox/vlx_pathflow/internal/config"
 	"github.com/viruslox/vlx_pathflow/internal/db"
 )
+
+func resolvePrimaryGroup(username string) string {
+	if u, err := user.Lookup(username); err == nil && u.Gid != "" {
+		if g, gErr := user.LookupGroupId(u.Gid); gErr == nil && g.Name != "" {
+			return g.Name
+		}
+	}
+	return username
+}
 
 func finalizeInstallation(etcDir, baseDir, systemdDir, chosenUser string, frontendInstalled bool) {
 	if systemdDir == "" {
@@ -23,6 +34,22 @@ func finalizeInstallation(etcDir, baseDir, systemdDir, chosenUser string, fronte
 
 	varDir := filepath.Join(baseDir, "var")
 	dbPath := filepath.Join(varDir, "pathflow.db")
+	settingsPath := filepath.Join(etcDir, "pathflow.settings")
+
+	if err := UpdateSettingIfDefault(settingsPath, "pathflow_USER", chosenUser, "pathflow"); err != nil {
+		log.Printf("Warning: Failed to update pathflow_USER in %s: %v", settingsPath, err)
+	}
+	if err := UpdateSettingIfDefault(settingsPath, "pathflow_DIR", baseDir, "/opt/VLX_PathFlow"); err != nil {
+		log.Printf("Warning: Failed to update pathflow_DIR in %s: %v", settingsPath, err)
+	}
+	if err := UpdateSettingIfDefault(settingsPath, "database.path", dbPath, "/opt/VLX_PathFlow/var/pathflow.db"); err != nil {
+		log.Printf("Warning: Failed to update database.path in %s: %v", settingsPath, err)
+	}
+
+	// Honor custom database.path if the operator configured one in pathflow.settings
+	if cfg, cfgErr := config.LoadConfig(settingsPath); cfgErr == nil && strings.TrimSpace(cfg.Database.Path) != "" {
+		dbPath = strings.TrimSpace(cfg.Database.Path)
+	}
 
 	fmt.Println("Initializing SQLite database...")
 	store, err := db.Open(dbPath)
@@ -31,14 +58,6 @@ func finalizeInstallation(etcDir, baseDir, systemdDir, chosenUser string, fronte
 	} else {
 		_ = store.Close()
 		fmt.Println("Initialized database at", dbPath)
-	}
-
-	settingsPath := filepath.Join(etcDir, "pathflow.settings")
-	if err := UpdateSettingIfDefault(settingsPath, "pathflow_USER", chosenUser, "pathflow"); err != nil {
-		log.Printf("Warning: Failed to update pathflow_USER in %s: %v", settingsPath, err)
-	}
-	if err := UpdateSettingIfDefault(settingsPath, "database.path", dbPath, "/opt/VLX_PathFlow/var/pathflow.db"); err != nil {
-		log.Printf("Warning: Failed to update database.path in %s: %v", settingsPath, err)
 	}
 
 	// Replace placeholder /changeme_key with a fresh cryptographically random secret prefix on first install
@@ -107,6 +126,7 @@ func generateSecretPrefix() (string, error) {
 
 // GenerateBackendSystemdUnit renders the hardened systemd unit file for the main VLX_PathFlow daemon.
 func GenerateBackendSystemdUnit(baseDir, settingsPath, chosenUser string) string {
+	chosenGroup := resolvePrimaryGroup(chosenUser)
 	return fmt.Sprintf(`[Unit]
 Description=VLX PathFlow Geospatial & Telemetry Daemon
 After=network-online.target
@@ -150,11 +170,12 @@ SystemCallFilter=~@privileged @resources
 
 [Install]
 WantedBy=multi-user.target
-`, chosenUser, chosenUser, baseDir, baseDir, settingsPath, baseDir, baseDir)
+`, chosenUser, chosenGroup, baseDir, baseDir, settingsPath, baseDir, baseDir)
 }
 
 // GenerateFrontendSystemdUnit renders the hardened systemd unit file for the VLX_PathFlow_frontend GUI server.
 func GenerateFrontendSystemdUnit(baseDir, frontendSettingsPath, chosenUser string) string {
+	chosenGroup := resolvePrimaryGroup(chosenUser)
 	return fmt.Sprintf(`[Unit]
 Description=VLX PathFlow Private Operations Web GUI
 After=network-online.target pathflow.service
@@ -197,7 +218,7 @@ SystemCallFilter=~@privileged @resources
 
 [Install]
 WantedBy=multi-user.target
-`, chosenUser, chosenUser, baseDir, baseDir, frontendSettingsPath)
+`, chosenUser, chosenGroup, baseDir, baseDir, frontendSettingsPath)
 }
 
 // SyncSystemdUnitFile compares content against unitPath and atomically writes

@@ -231,10 +231,12 @@ Single SQLite database (`/opt/VLX_PathFlow/var/pathflow.db`) opened with `journa
 VLX_PathFlow/
 ├── cmd/
 │   ├── pathflow/main.go          # Main backend binary (ingest, privacy engine, WS hub, overlays, Control API)
-│   └── frontend/main.go          # Standalone Svelte 5 GUI reverse proxy (private operations map & admin)
+│   ├── frontend/main.go          # Standalone Svelte 5 GUI reverse proxy (private operations map & admin)
+│   └── deploy/main.go            # Root-run unified deploy & Doctor CLI
 ├── config/
 │   ├── pathflow.settings.template
-│   └── frontend.settings.template
+│   ├── frontend.settings.template
+│   └── apache-pathflow.conf.example
 ├── internal/
 │   ├── config/                   # YAML parsing, fsnotify hot-reload, comment-preserving writes
 │   ├── db/                       # SQLite WAL pool, migrations, repositories, retention pruning

@@ -101,17 +101,21 @@ func (s *Server) withBasicAuth(next http.Handler) http.Handler {
 			return
 		}
 		cfg := s.cfgMgr.Current()
-		user := cfg.ControlAPI.User
+		user := strings.TrimSpace(cfg.ControlAPI.User)
 		pass := cfg.ControlAPI.Pass
-		if user != "" {
-			u, p, ok := r.BasicAuth()
-			if !ok ||
-				subtle.ConstantTimeCompare([]byte(u), []byte(user)) != 1 ||
-				subtle.ConstantTimeCompare([]byte(p), []byte(pass)) != 1 {
-				w.Header().Set("WWW-Authenticate", `Basic realm="VLX_PathFlow Control API"`)
-				writeError(w, http.StatusUnauthorized, "unauthorized")
-				return
-			}
+		if user == "" || pass == "" {
+			// Fail closed: Control API requires non-empty Basic Auth credentials.
+			w.Header().Set("WWW-Authenticate", `Basic realm="VLX_PathFlow Control API"`)
+			writeError(w, http.StatusUnauthorized, "control_api credentials not configured")
+			return
+		}
+		u, p, ok := r.BasicAuth()
+		if !ok ||
+			subtle.ConstantTimeCompare([]byte(u), []byte(user)) != 1 ||
+			subtle.ConstantTimeCompare([]byte(p), []byte(pass)) != 1 {
+			w.Header().Set("WWW-Authenticate", `Basic realm="VLX_PathFlow Control API"`)
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -444,7 +448,7 @@ func (s *Server) handleUpdateDevice(w http.ResponseWriter, r *http.Request) {
 				s.ingestSvc.MaskDeviceStealth(updated.ID)
 			} else if (updated.DisplayName != prev.DisplayName || updated.Color != prev.Color || (!prev.IncludeInAll && updated.IncludeInAll)) && s.hub != nil {
 				if st, ok := s.ingestSvc.GetLiveState(updated.Slug); ok && !st.PrivacyHidden {
-					s.hub.OnPositionUpdate(st)
+					s.hub.BroadcastMetadataUpdate(st)
 				}
 			}
 		}
@@ -838,7 +842,7 @@ func (s *Server) handleSetTeamMembers(w http.ResponseWriter, r *http.Request) {
 			for _, newMember := range members {
 				if _, wasIn := oldSet[newMember]; !wasIn {
 					if st, ok := s.ingestSvc.GetLiveState(newMember); ok && !st.PrivacyHidden {
-						s.hub.OnPositionUpdate(st)
+						s.hub.BroadcastMetadataUpdate(st)
 					}
 				}
 			}

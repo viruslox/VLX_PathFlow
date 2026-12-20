@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"time"
 
@@ -35,6 +36,10 @@ func (s *Store) CreateDevice(ctx context.Context, d Device) (*Device, string, er
 	}
 	if d.Kind != DeviceKindFrameFlow && d.Kind != DeviceKindExternal {
 		return nil, "", fmt.Errorf("%w: invalid device kind %q", ErrInvalid, d.Kind)
+	}
+	d.MLVPNIP = strings.TrimSpace(d.MLVPNIP)
+	if d.MLVPNIP != "" && net.ParseIP(d.MLVPNIP) == nil {
+		return nil, "", fmt.Errorf("%w: invalid mlvpn_ip %q (expected plain IP without CIDR suffix)", ErrInvalid, d.MLVPNIP)
 	}
 	if strings.TrimSpace(d.DisplayName) == "" {
 		d.DisplayName = d.Slug
@@ -165,7 +170,11 @@ func (s *Store) UpdateDevice(ctx context.Context, slug string, upd DeviceUpdate)
 		cur.Color = strings.TrimSpace(*upd.Color)
 	}
 	if upd.MLVPNIP != nil {
-		cur.MLVPNIP = strings.TrimSpace(*upd.MLVPNIP)
+		ipStr := strings.TrimSpace(*upd.MLVPNIP)
+		if ipStr != "" && net.ParseIP(ipStr) == nil {
+			return nil, fmt.Errorf("%w: invalid mlvpn_ip %q (expected plain IP without CIDR suffix)", ErrInvalid, ipStr)
+		}
+		cur.MLVPNIP = ipStr
 	}
 	if upd.Enabled != nil {
 		cur.Enabled = *upd.Enabled
@@ -216,12 +225,16 @@ func (s *Store) UpsertFleetDevice(ctx context.Context, slug, displayName, mlvpnI
 	}
 	existing, err := s.GetDeviceBySlug(ctx, slug)
 	if err == nil {
-		if existing.MLVPNIP != mlvpnIP {
-			upd := DeviceUpdate{MLVPNIP: &mlvpnIP}
-			existing, err = s.UpdateDevice(ctx, slug, upd)
-			if err != nil {
-				return nil, false, err
+		if existing.MLVPNIP != mlvpnIP || existing.Kind != DeviceKindFrameFlow {
+			if mlvpnIP != "" && net.ParseIP(mlvpnIP) == nil {
+				return nil, false, fmt.Errorf("%w: invalid mlvpn_ip %q", ErrInvalid, mlvpnIP)
 			}
+			_, err = s.db.ExecContext(ctx, `UPDATE devices SET mlvpn_ip = ?, kind = ? WHERE id = ?`, mlvpnIP, string(DeviceKindFrameFlow), existing.ID)
+			if err != nil {
+				return nil, false, fmt.Errorf("update fleet device %q: %w", slug, err)
+			}
+			existing.MLVPNIP = mlvpnIP
+			existing.Kind = DeviceKindFrameFlow
 		}
 		return existing, false, nil
 	}

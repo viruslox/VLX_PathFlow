@@ -252,7 +252,12 @@ func (c *Config) normalize() {
 		c.Server.WebsocketPath = "/" + c.Server.WebsocketPath
 	}
 	if c.Server.PathPrefix != "" {
-		c.Server.PathPrefix = "/" + strings.Trim(c.Server.PathPrefix, "/")
+		trimmed := strings.Trim(c.Server.PathPrefix, "/")
+		if trimmed == "" {
+			c.Server.PathPrefix = ""
+		} else {
+			c.Server.PathPrefix = "/" + trimmed
+		}
 	}
 }
 

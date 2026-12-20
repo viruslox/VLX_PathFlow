@@ -23,6 +23,7 @@ build/
 bin/
 VLX_PathFlow
 VLX_PathFlow_frontend
+deploy
 internal/ui/dist/
 *.exe
 *.exe~

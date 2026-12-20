@@ -186,18 +186,30 @@
     }
   }
 
+  let lastAppliedStyle = "";
+  let lastAppliedCenterKey = "";
+
   onMount(() => {
     if (typeof maplibregl === "undefined") return;
     const center = Array.isArray(mapConfig.default_center) && mapConfig.default_center.length === 2
       ? [mapConfig.default_center[1], mapConfig.default_center[0]]
       : [9.19, 45.4642];
 
+    lastAppliedStyle = mapConfig.style_url || "https://tiles.openfreemap.org/styles/liberty";
+    lastAppliedCenterKey = `${center[0]},${center[1]},${mapConfig.default_zoom || 13}`;
+
     map = new maplibregl.Map({
       container: mapContainer,
-      style: mapConfig.style_url || "https://tiles.openfreemap.org/styles/liberty",
+      style: lastAppliedStyle,
       center,
       zoom: mapConfig.default_zoom || 13,
+      attributionControl: false,
     });
+    if (mapConfig.attribution) {
+      map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: mapConfig.attribution }));
+    } else {
+      map.addControl(new maplibregl.AttributionControl({ compact: true }));
+    }
     map.addControl(new maplibregl.NavigationControl(), "top-right");
     map.on("load", () => {
       mapLoaded = true;
@@ -210,6 +222,29 @@
     if (map) {
       map.remove();
       map = null;
+    }
+  });
+
+  $effect(() => {
+    if (!map || !mapConfig) return;
+    const nextStyle = mapConfig.style_url || "https://tiles.openfreemap.org/styles/liberty";
+    if (nextStyle !== lastAppliedStyle) {
+      lastAppliedStyle = nextStyle;
+      mapLoaded = false;
+      map.setStyle(nextStyle);
+      map.once("styledata", () => {
+        mapLoaded = true;
+        syncMap();
+      });
+    }
+    if (Array.isArray(mapConfig.default_center) && mapConfig.default_center.length === 2) {
+      const nextCenter = [mapConfig.default_center[1], mapConfig.default_center[0]];
+      const nextZoom = mapConfig.default_zoom || 13;
+      const nextKey = `${nextCenter[0]},${nextCenter[1]},${nextZoom}`;
+      if (nextKey !== lastAppliedCenterKey && markers.size === 0) {
+        lastAppliedCenterKey = nextKey;
+        map.jumpTo({ center: nextCenter, zoom: nextZoom });
+      }
     }
   });
 

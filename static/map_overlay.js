@@ -19,7 +19,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const map = new maplibregl.Map({
         container: "map",
         style: cfg.MAP_STYLE_URL || "https://tiles.openfreemap.org/styles/liberty",
-        center: [cfg.DEFAULT_LON || 9.19, cfg.DEFAULT_LAT || 45.4642],
+        center: [
+            typeof cfg.DEFAULT_LON === "number" ? cfg.DEFAULT_LON : 9.19,
+            typeof cfg.DEFAULT_LAT === "number" ? cfg.DEFAULT_LAT : 45.4642
+        ],
         zoom: initialZoom,
         attributionControl: false,
         interactive: false
@@ -232,6 +235,12 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
 
                 if (msg.type === "snapshot") {
+                    const nextSlugs = new Set(Array.isArray(msg.devices) ? msg.devices.map((d) => d.slug) : []);
+                    for (const existingSlug of Array.from(markers.keys())) {
+                        if (!nextSlugs.has(existingSlug)) {
+                            removeDevice(existingSlug);
+                        }
+                    }
                     if (msg.trails && showTrail) {
                         for (const [slug, pts] of Object.entries(msg.trails)) {
                             trails.set(slug, pts.map((p) => [p.lon, p.lat]));

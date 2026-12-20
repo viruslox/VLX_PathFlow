@@ -137,15 +137,16 @@ GET <path_prefix>/overlay/map
 | `trail` | `0` | Render recent sanitized breadcrumb polyline (`1` = on, `0` = off). |
 | `labels` | `1` | Show device name badges next to markers (`1` = on, `0` = off). |
 | `zoom` | `15` | Default zoom level in single-device mode. |
-| `theme` | `dark` | Visual theme hint (`dark` \| `light` \| `transparent`). |
+| `theme` | `dark` | Visual theme hint (`transparent` removes map background for chroma/alpha compositing; map style itself is controlled by `overlays.map.style_url`). |
 
 *Exactly one of `device`, `team`, or `scope=all` selects the target feed. When `modules.map_overlay_enabled` is `false`, no map engine or tiles are loaded.*
 
 ### C. WebSocket Stream
 
 ```text
-GET <path_prefix>/ws?mode=hud|map|ops&device=<slug>&team=<slug>&scope=all
+GET <path_prefix>/ws?mode=hud|map&device=<slug>&team=<slug>&scope=all
 ```
+*(Operator `mode=ops` is served exclusively on the authenticated Control API at `GET /api/ws` on `127.0.0.1:8780`.)*
 
 **Event Envelopes (Server → Client):**
 

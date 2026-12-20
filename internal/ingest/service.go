@@ -71,6 +71,11 @@ type Service struct {
 	liveMu sync.RWMutex
 	live   map[int64]LiveDeviceState
 
+	// privacyMu serializes privacy/stealth/zone/device-removal mutations (Lock)
+	// against concurrent fix evaluation + persistence + live update (RLock) so an
+	// in-flight GPS fix can never write or unmask coordinates after a blackout.
+	privacyMu sync.RWMutex
+
 	limMu    sync.Mutex
 	limiters map[int64]*deviceLimiter
 }
@@ -149,6 +154,7 @@ func (s *Service) GetLiveState(slug string) (LiveDeviceState, bool) {
 // devices in RAM and emits privacy blackout events idempotently (no duplicate frames
 // for devices already masked in stealth).
 func (s *Service) MaskAllGlobalStealth() {
+	s.privacyMu.Lock()
 	nowUnix := s.nowFn().Unix()
 	var masked []LiveDeviceState
 
@@ -170,6 +176,7 @@ func (s *Service) MaskAllGlobalStealth() {
 		masked = append(masked, st)
 	}
 	s.liveMu.Unlock()
+	s.privacyMu.Unlock()
 
 	if sink := s.getEventSink(); sink != nil {
 		for _, st := range masked {
@@ -181,6 +188,7 @@ func (s *Service) MaskAllGlobalStealth() {
 // MaskDeviceStealth immediately clears live coordinates for a single device in RAM
 // idempotently when not already masked in stealth.
 func (s *Service) MaskDeviceStealth(deviceID int64) {
+	s.privacyMu.Lock()
 	nowUnix := s.nowFn().Unix()
 	var maskedState LiveDeviceState
 	shouldEmit := false
@@ -202,6 +210,7 @@ func (s *Service) MaskDeviceStealth(deviceID int64) {
 		shouldEmit = true
 	}
 	s.liveMu.Unlock()
+	s.privacyMu.Unlock()
 
 	if shouldEmit {
 		if sink := s.getEventSink(); sink != nil {
@@ -212,9 +221,11 @@ func (s *Service) MaskDeviceStealth(deviceID int64) {
 
 // RemoveDevice evicts a deleted device from the in-RAM live cache and rate-limiter table.
 func (s *Service) RemoveDevice(deviceID int64) {
+	s.privacyMu.Lock()
 	s.liveMu.Lock()
 	delete(s.live, deviceID)
 	s.liveMu.Unlock()
+	s.privacyMu.Unlock()
 
 	s.limMu.Lock()
 	delete(s.limiters, deviceID)
@@ -241,12 +252,15 @@ func (s *Service) SyncDeviceMetadata(dev db.Device) {
 // If the current live position now falls inside an exclusion zone or stealth, it is masked
 // and OnPrivacyBlackout is emitted immediately.
 func (s *Service) ReevaluateDevicePrivacy(ctx context.Context, deviceID int64) error {
+	s.privacyMu.Lock()
 	dev, err := s.store.GetDeviceByID(ctx, deviceID)
 	if err != nil {
+		s.privacyMu.Unlock()
 		return err
 	}
 	zones, err := s.store.ListPrivacyZones(ctx, deviceID)
 	if err != nil {
+		s.privacyMu.Unlock()
 		return err
 	}
 	cfg := s.cfgMgr.Current()
@@ -280,6 +294,7 @@ func (s *Service) ReevaluateDevicePrivacy(ctx context.Context, deviceID int64) e
 		}
 	}
 	s.liveMu.Unlock()
+	s.privacyMu.Unlock()
 
 	if shouldEmit {
 		if sink := s.getEventSink(); sink != nil {
@@ -444,6 +459,21 @@ func (s *Service) authenticate(
 }
 
 func (s *Service) applyFix(ctx context.Context, cfg *config.Config, dev *db.Device, zones []privacy.Zone, fix Fix) {
+	// Hold privacyMu.RLock across fresh privacy/device verification, SQLite persistence,
+	// and live state update so concurrent stealth/zone/disable mutations cannot be raced
+	// by an in-flight fix.
+	s.privacyMu.RLock()
+	cfg = s.cfgMgr.Current()
+	freshDev, devErr := s.store.GetDeviceByID(ctx, dev.ID)
+	if devErr != nil || !freshDev.Enabled {
+		s.privacyMu.RUnlock()
+		return
+	}
+	dev = freshDev
+	if freshZones, zErr := s.store.ListPrivacyZones(ctx, dev.ID); zErr == nil {
+		zones = freshZones
+	}
+
 	nowUnix := s.nowFn().Unix()
 	recUnix := fix.RecordedAt.UTC().Unix()
 	if recUnix <= 0 {
@@ -492,6 +522,7 @@ func (s *Service) applyFix(ctx context.Context, cfg *config.Config, dev *db.Devi
 			}
 			s.liveMu.Unlock()
 		}
+		s.privacyMu.RUnlock()
 
 		if shouldEmit {
 			if sink := s.getEventSink(); sink != nil {
@@ -517,6 +548,7 @@ func (s *Service) applyFix(ctx context.Context, cfg *config.Config, dev *db.Devi
 	}
 
 	if tooOldForLive {
+		s.privacyMu.RUnlock()
 		return
 	}
 
@@ -553,6 +585,7 @@ func (s *Service) applyFix(ctx context.Context, cfg *config.Config, dev *db.Devi
 		shouldEmit = true
 	}
 	s.liveMu.Unlock()
+	s.privacyMu.RUnlock()
 
 	if shouldEmit {
 		if sink := s.getEventSink(); sink != nil {

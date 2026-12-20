@@ -85,10 +85,12 @@ flowchart LR
 VLX_PathFlow/
 ├── cmd/
 │   ├── pathflow/main.go          # Backend binary: OsmAnd ingest, privacy gate, WS hub, overlays, Control API
-│   └── frontend/main.go          # Standalone Svelte 5 GUI reverse proxy (private ops map & admin panel)
+│   ├── frontend/main.go          # Standalone Svelte 5 GUI reverse proxy (private ops map & admin panel)
+│   └── deploy/main.go            # Root-run unified deploy & Doctor CLI
 ├── config/
 │   ├── pathflow.settings.template
-│   └── frontend.settings.template
+│   ├── frontend.settings.template
+│   └── apache-pathflow.conf.example
 ├── internal/
 │   ├── config/                   # YAML config loading, fsnotify hot-reload, comment-preserving persistence
 │   ├── db/                       # SQLite WAL database, migrations, retention pruning

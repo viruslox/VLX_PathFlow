@@ -54,7 +54,7 @@ func getNonPrivilegedUsers() []SysUser {
 	return users
 }
 
-func promptAndManageUser() string {
+func promptAndManageUser() (string, error) {
 	fmt.Println("\n--- User Configuration ---")
 	fmt.Println("VLX_PathFlow runs as a dedicated unprivileged user.")
 	fmt.Println("You can create a dedicated user (default: pathflow) or reuse an existing one.")
@@ -71,7 +71,7 @@ func promptAndManageUser() string {
 	fmt.Print("Enter username to use [pathflow]: ")
 	input, err := reader.ReadString('\n')
 	if err != nil {
-		log.Fatalf("Failed to read input: %v", err)
+		return "", fmt.Errorf("failed to read input: %w", err)
 	}
 
 	chosenUser := strings.TrimSpace(input)
@@ -79,7 +79,7 @@ func promptAndManageUser() string {
 		chosenUser = "pathflow"
 	}
 	if err := validateUsername(chosenUser); err != nil {
-		log.Fatalf("Error: %v", err)
+		return "", err
 	}
 
 	userExists := false
@@ -102,10 +102,10 @@ func promptAndManageUser() string {
 		fmt.Printf("User '%s' does not exist. Creating dedicated user...\n", chosenUser)
 		cmd := exec.Command("useradd", "-r", "-m", "-s", "/bin/bash", chosenUser)
 		if err := cmd.Run(); err != nil {
-			log.Fatalf("Failed to create user %s: %v", chosenUser, err)
+			return "", fmt.Errorf("failed to create user %s: %w", chosenUser, err)
 		}
 		fmt.Printf("Successfully created user: %s\n", chosenUser)
 	}
 
-	return chosenUser
+	return chosenUser, nil
 }
