@@ -63,20 +63,37 @@ func finalizeInstallation(etcDir, baseDir, chosenUser string, frontendInstalled 
 		}
 	}
 
-	// Install & enable systemd services
-	installSystemdUnit(
+	// Sync & enable systemd services (creates missing units and updates existing ones on upgrades)
+	updatedUnits := make([]string, 0, 2)
+	if changed := syncSystemdUnit(
 		"/etc/systemd/system/pathflow.service",
 		"pathflow.service",
 		GenerateBackendSystemdUnit(baseDir, settingsPath, chosenUser),
-	)
+	); changed {
+		updatedUnits = append(updatedUnits, "pathflow.service")
+	}
 
 	if frontendInstalled {
 		frontendSettings := filepath.Join(etcDir, "frontend.settings")
-		installSystemdUnit(
+		if changed := syncSystemdUnit(
 			"/etc/systemd/system/pathflow-frontend.service",
 			"pathflow-frontend.service",
 			GenerateFrontendSystemdUnit(baseDir, frontendSettings, chosenUser),
-		)
+		); changed {
+			updatedUnits = append(updatedUnits, "pathflow-frontend.service")
+		}
+	}
+
+	if len(updatedUnits) > 0 {
+		_ = exec.Command("systemctl", "daemon-reload").Run()
+		for _, u := range updatedUnits {
+			if err := exec.Command("systemctl", "enable", u).Run(); err != nil {
+				log.Printf("Warning: Failed to enable %s: %v", u, err)
+			}
+			if exec.Command("systemctl", "is-active", "--quiet", u).Run() == nil {
+				fmt.Printf("  Note: %s is currently active with an older unit definition — run: systemctl restart %s\n", u, u)
+			}
+		}
 	}
 
 	fmt.Println("\nInstallation complete.")
@@ -190,16 +207,41 @@ WantedBy=multi-user.target
 `, chosenUser, chosenUser, baseDir, baseDir, frontendSettingsPath)
 }
 
-func installSystemdUnit(unitPath, unitName, content string) {
-	if err := os.WriteFile(unitPath, []byte(content), 0644); err != nil {
-		log.Printf("Warning: Failed to write systemd unit %s: %v", unitPath, err)
-		return
+// SyncSystemdUnitFile compares content against unitPath and atomically writes
+// the unit file (0644) only if missing or changed, returning ("created"|"updated"|"unchanged", changed, err).
+func SyncSystemdUnitFile(unitPath, content string) (string, bool, error) {
+	existing, err := os.ReadFile(unitPath)
+	if err == nil {
+		if string(existing) == content {
+			return "unchanged", false, nil
+		}
+		if writeErr := writeFileAtomic(unitPath, []byte(content), 0644); writeErr != nil {
+			return "", false, writeErr
+		}
+		_ = os.Chmod(unitPath, 0644)
+		return "updated", true, nil
 	}
-	fmt.Println("Installed systemd service at", unitPath)
-	_ = exec.Command("systemctl", "daemon-reload").Run()
-	if err := exec.Command("systemctl", "enable", unitName).Run(); err != nil {
-		log.Printf("Warning: Failed to enable %s: %v", unitName, err)
+	if !os.IsNotExist(err) {
+		return "", false, err
 	}
+	if err := os.MkdirAll(filepath.Dir(unitPath), 0755); err != nil {
+		return "", false, err
+	}
+	if writeErr := writeFileAtomic(unitPath, []byte(content), 0644); writeErr != nil {
+		return "", false, writeErr
+	}
+	_ = os.Chmod(unitPath, 0644)
+	return "created", true, nil
+}
+
+func syncSystemdUnit(unitPath, unitName, content string) bool {
+	status, changed, err := SyncSystemdUnitFile(unitPath, content)
+	if err != nil {
+		log.Printf("Warning: Failed to sync systemd unit %s: %v", unitPath, err)
+		return false
+	}
+	fmt.Printf("Systemd unit %s (%s): %s\n", unitName, unitPath, status)
+	return changed
 }
 
 // UpdateSettingIfDefault updates a dot-delimited YAML key in settingsPath only if

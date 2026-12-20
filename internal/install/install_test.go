@@ -183,6 +183,21 @@ func TestGenerateSystemdUnitsAndInstallStaticAssets(t *testing.T) {
 		t.Errorf("frontend unit should remain strictly read-only, got:\n%s", frontendUnit)
 	}
 
+	// Verify SyncSystemdUnitFile lifecycle: created -> unchanged -> updated
+	unitPath := filepath.Join(t.TempDir(), "pathflow.service")
+	st, ch, err := SyncSystemdUnitFile(unitPath, backendUnit)
+	if err != nil || st != "created" || !ch {
+		t.Fatalf("expected created/true, got %q/%v err=%v", st, ch, err)
+	}
+	st, ch, err = SyncSystemdUnitFile(unitPath, backendUnit)
+	if err != nil || st != "unchanged" || ch {
+		t.Fatalf("expected unchanged/false, got %q/%v err=%v", st, ch, err)
+	}
+	st, ch, err = SyncSystemdUnitFile(unitPath, backendUnit+"\n# updated\n")
+	if err != nil || st != "updated" || !ch {
+		t.Fatalf("expected updated/true, got %q/%v err=%v", st, ch, err)
+	}
+
 	// installStaticAssets must copy .html/.js/.css and strictly skip embed.go
 	destStatic := filepath.Join(t.TempDir(), "static")
 	if err := os.MkdirAll(destStatic, 0755); err != nil {
