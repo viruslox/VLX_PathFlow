@@ -54,7 +54,7 @@ flowchart LR
     CB   -- "HTTP Control API :8780" --> PF
     PF   -- "HUD & Map overlays → Z-layer" --> VB
     RMTX -- "WebRTC/WHEP → Z-layer" --> VB
-    CB   -- "IPC /tmp/vlx_control.sock" --> VB
+    CB   -- "IPC /opt/sockets/vlx_control.sock" --> VB
     VB   -- "RTMP 127.0.0.1:1999/streamout" --> VMTX
     VMTX -- "RTMPS" --> TW
     CB   -- "EventSub · Helix · API" --> TW
@@ -77,12 +77,12 @@ The reference deployment is a **single VPS** that co-hosts FrameFlow Server, Pat
 | :--- | :--- | :--- | :--- |
 | FrameFlow | Client API (Gin) | `9090` | `/api/<module>/…` on the SBC |
 | FrameFlow | Server relay | `127.0.0.1:9090` | `/api/v1/relay/*`, `/api/v1/peer/:id/*` |
-| FrameFlow | Frontend (Svelte) | `8080` | Control panel + telemetry WS `/ws` |
+| FrameFlow | Frontend (Svelte) | `127.0.0.1:8080` (Server) · `8080` (SBC) | Control panel + telemetry WS `/ws` |
 | FrameFlow | MediaMTX ingest | SRT `8890` · RTMP `1935` · RTMPS `1936` · WebRTC `8889` · API `127.0.0.1:9997` | `cameraman` / `wificam` paths |
 | FrameFlow | gpsd | `1198` | local SBC GPS daemon |
 | PathFlow | Ingest & Overlay Server | `8010` | OsmAnd/Traccar HTTP ingest, WS `/ws`, `/overlay/hud`, `/overlay/map` |
 | PathFlow | Control API | `127.0.0.1:8780` | management REST (Basic Auth) |
-| PathFlow | Frontend (Svelte) | `8092` | Private ops map & admin GUI → Control API |
+| PathFlow | Frontend (Svelte) | `127.0.0.1:8092` | Private ops map & admin GUI → Control API |
 | ChatBridge | Server (chat/alert overlays) | `127.0.0.1:8000` | alerts, chat, emotes, scenes overlays |
 | ChatBridge | Control API | `127.0.0.1:8760` | management REST |
 | ChatBridge | Frontend (Svelte) | `127.0.0.1:8090` | GUI → control API |

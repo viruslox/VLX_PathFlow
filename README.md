@@ -59,7 +59,7 @@ flowchart LR
     CB   -- "HTTP Control API :8780" --> PF
     PF   -- "HUD & Map overlays → Z-layer" --> VB
     RMTX -- "WebRTC/WHEP → Z-layer" --> VB
-    CB   -- "IPC /tmp/vlx_control.sock" --> VB
+    CB   -- "IPC /opt/sockets/vlx_control.sock" --> VB
     VB   -- "RTMP 127.0.0.1:1999/streamout" --> VMTX
     VMTX -- "RTMPS" --> TW
     CB   -- "EventSub · Helix · API" --> TW
@@ -113,6 +113,7 @@ PathFlow follows the ecosystem **"Build as User, Install as Root"** workflow (no
 - **Build dependencies:** Go 1.24+, `build-essential` (for `go-sqlite3` CGO), Node.js / `npm` (for building the Svelte 5 GUI).
 
 ```bash
+mkdir -p ~/Projects && cd ~/Projects
 git clone https://github.com/viruslox/VLX_PathFlow.git
 cd VLX_PathFlow
 ./build.sh
@@ -144,7 +145,7 @@ PathFlow loads a single YAML settings file at `/opt/VLX_PathFlow/etc/pathflow.se
 ### Frontend (`frontend.settings`)
 
 Seeded from [`config/frontend.settings.template`](config/frontend.settings.template):
-- `bind_address` / `bind_port` (default `8092`) — private operations map & admin web server.
+- `bind_address` / `bind_port` (default `127.0.0.1:8092`) — private operations map & admin web server.
 - `PF_GUI_USER` / `PF_GUI_PASS` — Basic Auth credentials (no public access).
 - `backend_address` / `backend_port` (`8780`) / `backend_user` / `backend_pass` — must match `control_api`.
 
