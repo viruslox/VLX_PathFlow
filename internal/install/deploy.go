@@ -504,7 +504,7 @@ func RunDeploy(opts DeployOptions) error {
 		fmt.Printf("Preserving existing service user: %s\n", chosenUser)
 	}
 
-	finalizeInstallation(etcDir, baseDir, chosenUser, frontendInstalled)
+	finalizeInstallation(etcDir, baseDir, opts.SystemdDir, chosenUser, frontendInstalled)
 
 	// Stage 5: Post-flight Doctor + Start Services
 	fmt.Println("\n--- Post-Deploy Verification ---")

@@ -15,7 +15,10 @@ import (
 	"github.com/viruslox/vlx_pathflow/internal/db"
 )
 
-func finalizeInstallation(etcDir, baseDir, chosenUser string, frontendInstalled bool) {
+func finalizeInstallation(etcDir, baseDir, systemdDir, chosenUser string, frontendInstalled bool) {
+	if systemdDir == "" {
+		systemdDir = "/etc/systemd/system"
+	}
 	fmt.Println("\nFinalizing installation...")
 
 	varDir := filepath.Join(baseDir, "var")
@@ -66,7 +69,7 @@ func finalizeInstallation(etcDir, baseDir, chosenUser string, frontendInstalled 
 	// Sync & enable systemd services (creates missing units and updates existing ones on upgrades)
 	updatedUnits := make([]string, 0, 2)
 	if changed := syncSystemdUnit(
-		"/etc/systemd/system/pathflow.service",
+		filepath.Join(systemdDir, "pathflow.service"),
 		"pathflow.service",
 		GenerateBackendSystemdUnit(baseDir, settingsPath, chosenUser),
 	); changed {
@@ -76,7 +79,7 @@ func finalizeInstallation(etcDir, baseDir, chosenUser string, frontendInstalled 
 	if frontendInstalled {
 		frontendSettings := filepath.Join(etcDir, "frontend.settings")
 		if changed := syncSystemdUnit(
-			"/etc/systemd/system/pathflow-frontend.service",
+			filepath.Join(systemdDir, "pathflow-frontend.service"),
 			"pathflow-frontend.service",
 			GenerateFrontendSystemdUnit(baseDir, frontendSettings, chosenUser),
 		); changed {
@@ -90,17 +93,7 @@ func finalizeInstallation(etcDir, baseDir, chosenUser string, frontendInstalled 
 			if err := exec.Command("systemctl", "enable", u).Run(); err != nil {
 				log.Printf("Warning: Failed to enable %s: %v", u, err)
 			}
-			if exec.Command("systemctl", "is-active", "--quiet", u).Run() == nil {
-				fmt.Printf("  Note: %s is currently active with an older unit definition — run: systemctl restart %s\n", u, u)
-			}
 		}
-	}
-
-	fmt.Println("\nInstallation complete.")
-	fmt.Printf("Review %s and %s before starting services:\n", settingsPath, filepath.Join(etcDir, "frontend.settings"))
-	fmt.Println("  systemctl start pathflow.service")
-	if frontendInstalled {
-		fmt.Println("  systemctl start pathflow-frontend.service")
 	}
 }
 
