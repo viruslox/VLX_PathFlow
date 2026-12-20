@@ -17,7 +17,6 @@ import (
 	"github.com/viruslox/vlx_pathflow/internal/controlapi"
 	"github.com/viruslox/vlx_pathflow/internal/db"
 	"github.com/viruslox/vlx_pathflow/internal/ingest"
-	"github.com/viruslox/vlx_pathflow/internal/install"
 	"github.com/viruslox/vlx_pathflow/internal/overlays"
 	"github.com/viruslox/vlx_pathflow/internal/ws"
 )
@@ -29,9 +28,6 @@ func main() {
 		switch os.Args[1] {
 		case "--version", "-v", "version":
 			fmt.Printf("VLX_PathFlow %s — Geospatial & Telemetry tier (VLX Stream Flow ecosystem)\n", version)
-			return
-		case "install":
-			install.Run()
 			return
 		}
 	}

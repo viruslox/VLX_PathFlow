@@ -59,4 +59,7 @@ fi
 echo "Building frontend server..."
 go build -o ./VLX_PathFlow_frontend ./cmd/frontend
 
-echo "Build complete. Executables: VLX_PathFlow, VLX_PathFlow_frontend"
+echo "Building unified deploy tool..."
+go build -o ./deploy ./cmd/deploy
+
+echo "Build complete. Executables: VLX_PathFlow, VLX_PathFlow_frontend, deploy"

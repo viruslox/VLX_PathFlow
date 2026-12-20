@@ -119,14 +119,17 @@ cd VLX_PathFlow
 ./build.sh
 ```
 
-Deploy directly as `root` (no `sudo` required):
+Deploy as `root` using the unified `./deploy` tool compiled by `./build.sh`:
 
 ```bash
-# As root:
-./VLX_PathFlow install
+# Read-only environment & inconsistency check (Doctor)
+sudo ./deploy --check
+
+# Interactive install or update (stops active services, updates atomically, restarts & verifies)
+sudo ./deploy
 ```
 
-The installer mirrors `VLX_ChatBridge`'s installer workflow: it creates `/opt/VLX_PathFlow/{bin,etc,var,static}`, copies both binaries and static overlay templates, merges `.settings` files without overwriting existing customizations, generates a fresh random `server.path_prefix` on first install, prompts to create or select the dedicated unprivileged system user (default `pathflow`), initializes SQLite, sets directory ownership, and installs/enables `pathflow.service` and `pathflow-frontend.service`.
+`./deploy` auto-detects **INSTALL** vs **UPDATE**, runs pre-flight and post-flight consistency checks (permissions, YAML validity, group membership in `frameflow`, `bind_address`, systemd unit drift), stops active services before overwriting binaries/configs, creates `/opt/VLX_PathFlow/{bin,etc,var,static}`, smart-merges `.settings` files (`0600`) without overwriting user customizations, generates a fresh random `server.path_prefix` on first install, provisions the dedicated unprivileged user (default `pathflow`), initializes SQLite, syncs hardened `pathflow.service` and `pathflow-frontend.service`, and starts/verifies them.
 
 ---
 
