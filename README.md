@@ -119,14 +119,15 @@ cd VLX_PathFlow
 ./build.sh
 ```
 
-Deploy as `root` using the unified `./deploy` tool compiled by `./build.sh`:
+Switch to `root` (e.g. `su -`), enter the repository directory, and run the unified `./deploy` tool compiled by `./build.sh`:
 
 ```bash
+# As root:
 # Read-only environment & inconsistency check (Doctor)
-sudo ./deploy --check
+./deploy --check
 
 # Interactive install or update (stops active services, updates atomically, restarts & verifies)
-sudo ./deploy
+./deploy
 ```
 
 `./deploy` auto-detects **INSTALL** vs **UPDATE**, runs pre-flight and post-flight consistency checks (permissions, YAML validity, group membership in `frameflow`, `bind_address`, systemd unit drift), stops active services before overwriting binaries/configs, creates `/opt/VLX_PathFlow/{bin,etc,var,static}`, smart-merges `.settings` files (`0600`) without overwriting user customizations, generates a fresh random `server.path_prefix` on first install, provisions the dedicated unprivileged user (default `pathflow`), initializes SQLite, syncs hardened `pathflow.service` and `pathflow-frontend.service`, and starts/verifies them.
