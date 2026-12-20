@@ -83,21 +83,21 @@ The reference deployment is a **single VPS** that co-hosts FrameFlow Server, Pat
 | PathFlow | Ingest & Overlay Server | `8010` | OsmAnd/Traccar HTTP ingest, WS `/ws`, `/overlay/hud`, `/overlay/map` |
 | PathFlow | Control API | `127.0.0.1:8780` | management REST (Basic Auth) |
 | PathFlow | Frontend (Svelte) | `8092` | Private ops map & admin GUI → Control API |
-| ChatBridge | Server (chat/alert overlays) | `8000` | alerts, chat, emotes, scenes overlays |
+| ChatBridge | Server (chat/alert overlays) | `127.0.0.1:8000` | alerts, chat, emotes, scenes overlays |
 | ChatBridge | Control API | `127.0.0.1:8760` | management REST |
-| ChatBridge | Frontend (Svelte) | `8090` | GUI → control API |
-| ChatBridge | Connector | `/tmp/vlx_control.sock` | IPC **writer** → VisionBridge |
+| ChatBridge | Frontend (Svelte) | `127.0.0.1:8090` | GUI → control API |
+| ChatBridge | Connector | `/opt/sockets/vlx_control.sock` | IPC **writer** → VisionBridge |
 | VisionBridge | Control API | `127.0.0.1:8770` | management REST |
-| VisionBridge | Frontend (Svelte) | `8091` | GUI → control API |
+| VisionBridge | Frontend (Svelte) | `127.0.0.1:8091` | GUI → control API |
 | VisionBridge | Overlay/WS server | `50051` | Chromium DOM sync + `webrtc.html` WHEP player |
-| VisionBridge | Connector | `/tmp/vlx_control.sock` | IPC **listener** ← ChatBridge |
-| VisionBridge | MediaMTX egress | RTMP `1999` · RTMPS `1937` · SRT `8891` | `streamout` restream |
+| VisionBridge | Connector | `/opt/sockets/vlx_control.sock` | IPC **listener** ← ChatBridge |
+| VisionBridge | MediaMTX egress | RTMP `127.0.0.1:1999` · RTMPS `1937` · SRT `8891` · API `127.0.0.1:9999` | `streamout` restream |
 
 > ⚠️ **Co-location deconfliction:** on the single-VPS reference topology the FrameFlow ingest MediaMTX (`1936` / `8890`) and the VisionBridge egress MediaMTX (`1937` / `8891`) use distinct default RTMPS and SRT ports, and all four services use non-overlapping HTTP/API/GUI ports (`8000`/`8010`, `8760`/`8770`/`8780`, `8080`/`8090`/`8091`/`8092`).
 
 ### 1. Connector (IPC) contract — ChatBridge → VisionBridge
 
-Transport: **newline-delimited JSON over a Unix domain socket** (`/tmp/vlx_control.sock`). ChatBridge is the writer (`connector.ipc_control_out`); VisionBridge is the listener (`connector.ipc_control_in`).
+Transport: **newline-delimited JSON over a Unix domain socket** (`/opt/sockets/vlx_control.sock`, `0770`, group `frameflow`). ChatBridge is the writer (`connector.ipc_control_out`); VisionBridge is the listener (`connector.ipc_control_in`).
 
 Envelope:
 
@@ -110,6 +110,7 @@ Envelope:
 | `set_input_state` | `stream` | `{enabled}` | Enable/disable output; disabling SIGKILLs GStreamer. |
 | `set_input_state` | `overlay@layerN` | `{enabled, text=path}` | Toggle Z-layer *N*; set its path when enabling (if `text` is non-empty). |
 | `set_input_state` | `volume@layerN` | `{text="0..100"}` | Set Z-layer *N* volume (live, no restart). |
+| `set_egress_state` | `<target>` (e.g. `twitch`) | `{enabled}` | Switch MediaMTX egress path Live/Offline via v3 REST API (`127.0.0.1:9999`) and persist to `visionbridge.settings`. |
 | `reload` | `chromium` | `{}` | Restart the Chromium DOM engine. |
 | `apply_template` | — | `{text=template_filename}` | Apply a stored Z-layout template. |
 

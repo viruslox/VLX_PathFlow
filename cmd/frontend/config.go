@@ -31,7 +31,7 @@ func trimQuotes(s string) string {
 // Unknown keys are ignored; missing values fall back to canonical VLX PathFlow defaults.
 func loadFrontendConfig(path string) frontendConfig {
 	cfg := frontendConfig{
-		BindAddr:    "0.0.0.0",
+		BindAddr:    "127.0.0.1",
 		BindPort:    "8092",
 		BackendAddr: "127.0.0.1",
 		BackendPort: "8780",
@@ -74,9 +74,13 @@ func loadFrontendConfig(path string) frontendConfig {
 		v = trimQuotes(strings.TrimSpace(v))
 		switch k {
 		case "bind_address":
-			cfg.BindAddr = v
+			if v != "" {
+				cfg.BindAddr = v
+			}
 		case "bind_port":
-			cfg.BindPort = v
+			if v != "" {
+				cfg.BindPort = v
+			}
 		case "PF_GUI_USER":
 			cfg.GUIUser = v
 		case "PF_GUI_PASS":

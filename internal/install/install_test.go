@@ -34,6 +34,9 @@ control_api:
 	if err := MergeConfigFile(existingPath, templatePath); err != nil {
 		t.Fatalf("MergeConfigFile(YAML) failed: %v", err)
 	}
+	if info, err := os.Stat(existingPath); err != nil || info.Mode().Perm() != 0600 {
+		t.Errorf("expected merged pathflow.settings mode 0600, got %v err=%v", info.Mode().Perm(), err)
+	}
 
 	mergedRaw, err := os.ReadFile(existingPath)
 	if err != nil {
@@ -145,15 +148,39 @@ pathflow_USER: "customops"
 
 func TestGenerateSystemdUnitsAndInstallStaticAssets(t *testing.T) {
 	backendUnit := GenerateBackendSystemdUnit("/opt/VLX_PathFlow", "/opt/VLX_PathFlow/etc/pathflow.settings", "pathflow")
-	if !strings.Contains(backendUnit, "User=pathflow") ||
-		!strings.Contains(backendUnit, "ExecStart=/opt/VLX_PathFlow/bin/VLX_PathFlow -config /opt/VLX_PathFlow/etc/pathflow.settings") {
-		t.Errorf("unexpected backend systemd unit:\n%s", backendUnit)
+	for _, want := range []string{
+		"User=pathflow",
+		"Group=pathflow",
+		"ExecStart=/opt/VLX_PathFlow/bin/VLX_PathFlow -config /opt/VLX_PathFlow/etc/pathflow.settings",
+		"ProtectSystem=strict",
+		"ReadWritePaths=/opt/VLX_PathFlow/var /opt/VLX_PathFlow/etc",
+		"ProtectHome=true",
+		"PrivateTmp=true",
+		"NoNewPrivileges=true",
+		"MemoryDenyWriteExecute=true",
+		"UMask=0077",
+	} {
+		if !strings.Contains(backendUnit, want) {
+			t.Errorf("backend systemd unit missing %q:\n%s", want, backendUnit)
+		}
 	}
 
 	frontendUnit := GenerateFrontendSystemdUnit("/opt/VLX_PathFlow", "/opt/VLX_PathFlow/etc/frontend.settings", "pathflow")
-	if !strings.Contains(frontendUnit, "After=network-online.target pathflow.service") ||
-		!strings.Contains(frontendUnit, "ExecStart=/opt/VLX_PathFlow/bin/VLX_PathFlow_frontend -config /opt/VLX_PathFlow/etc/frontend.settings") {
-		t.Errorf("unexpected frontend systemd unit:\n%s", frontendUnit)
+	for _, want := range []string{
+		"After=network-online.target pathflow.service",
+		"ExecStart=/opt/VLX_PathFlow/bin/VLX_PathFlow_frontend -config /opt/VLX_PathFlow/etc/frontend.settings",
+		"ProtectSystem=strict",
+		"ProtectHome=true",
+		"PrivateTmp=true",
+		"NoNewPrivileges=true",
+		"MemoryDenyWriteExecute=true",
+	} {
+		if !strings.Contains(frontendUnit, want) {
+			t.Errorf("frontend systemd unit missing %q:\n%s", want, frontendUnit)
+		}
+	}
+	if strings.Contains(frontendUnit, "ReadWritePaths=") {
+		t.Errorf("frontend unit should remain strictly read-only, got:\n%s", frontendUnit)
 	}
 
 	// installStaticAssets must copy .html/.js/.css and strictly skip embed.go

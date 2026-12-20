@@ -10,6 +10,10 @@
 #
 # Required Apache modules:
 #   a2enmod ssl proxy proxy_http proxy_wstunnel rewrite headers
+#
+# Recommended global Apache hardening (in /etc/apache2/conf-enabled/security.conf):
+#   ServerTokens Prod
+#   ServerSignature Off
 
 <VirtualHost *:443>
     ServerName track.example.com
@@ -17,6 +21,12 @@
     SSLEngine on
     SSLCertificateFile    /etc/ssl/certs/pathflow.crt
     SSLCertificateKeyFile /etc/ssl/private/pathflow.key
+
+    # Security headers
+    Header always set Strict-Transport-Security "max-age=63072000"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "no-referrer"
 
     ProxyPreserveHost On
     RequestHeader set X-Forwarded-Proto "https"

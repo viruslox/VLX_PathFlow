@@ -43,6 +43,12 @@ backend_pass=ctrl_pass
 	if cfg.BackendPort != "8789" || cfg.BackendUser != "pathflow" || cfg.BackendPass != "ctrl_pass" {
 		t.Fatalf("unexpected backend config: %+v", cfg)
 	}
+
+	// Empty / missing bind_address must default strictly to 127.0.0.1 (never 0.0.0.0)
+	defCfg := loadFrontendConfig(filepath.Join(t.TempDir(), "nonexistent.settings"))
+	if defCfg.BindAddr != "127.0.0.1" {
+		t.Fatalf("expected default BindAddr 127.0.0.1, got %q", defCfg.BindAddr)
+	}
 }
 
 func TestFrontendAuthAndBackendProxyHeaderInjection(t *testing.T) {

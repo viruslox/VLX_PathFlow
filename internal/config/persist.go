@@ -97,7 +97,7 @@ func setNestedNode(mapping *yaml.Node, keys []string, val *yaml.Node) {
 
 func writeFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
-	perm := os.FileMode(0644)
+	perm := os.FileMode(0600)
 	if info, err := os.Stat(path); err == nil {
 		perm = info.Mode().Perm()
 	}

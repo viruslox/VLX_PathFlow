@@ -95,7 +95,7 @@ func generateSecretPrefix() (string, error) {
 	return "/" + base64.RawURLEncoding.EncodeToString(raw[:]), nil
 }
 
-// GenerateBackendSystemdUnit renders the systemd unit file for the main VLX_PathFlow daemon.
+// GenerateBackendSystemdUnit renders the hardened systemd unit file for the main VLX_PathFlow daemon.
 func GenerateBackendSystemdUnit(baseDir, settingsPath, chosenUser string) string {
 	return fmt.Sprintf(`[Unit]
 Description=VLX PathFlow Geospatial & Telemetry Daemon
@@ -105,17 +105,44 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=%s
+Group=%s
 WorkingDirectory=%s
 ExecStart=%s/bin/VLX_PathFlow -config %s
 Restart=always
 RestartSec=3
 
+# Systemd sandboxing (pure Go + SQLite profile)
+ProtectSystem=strict
+ReadWritePaths=%s/var %s/etc
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryDenyWriteExecute=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
 [Install]
 WantedBy=multi-user.target
-`, chosenUser, baseDir, baseDir, settingsPath)
+`, chosenUser, chosenUser, baseDir, baseDir, settingsPath, baseDir, baseDir)
 }
 
-// GenerateFrontendSystemdUnit renders the systemd unit file for the VLX_PathFlow_frontend GUI server.
+// GenerateFrontendSystemdUnit renders the hardened systemd unit file for the VLX_PathFlow_frontend GUI server.
 func GenerateFrontendSystemdUnit(baseDir, frontendSettingsPath, chosenUser string) string {
 	return fmt.Sprintf(`[Unit]
 Description=VLX PathFlow Private Operations Web GUI
@@ -125,14 +152,40 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=%s
+Group=%s
 WorkingDirectory=%s
 ExecStart=%s/bin/VLX_PathFlow_frontend -config %s
 Restart=always
 RestartSec=3
 
+# Systemd sandboxing (read-only pure Go reverse proxy)
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryDenyWriteExecute=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
 [Install]
 WantedBy=multi-user.target
-`, chosenUser, baseDir, baseDir, frontendSettingsPath)
+`, chosenUser, chosenUser, baseDir, baseDir, frontendSettingsPath)
 }
 
 func installSystemdUnit(unitPath, unitName, content string) {
@@ -177,7 +230,7 @@ func UpdateSettingIfDefault(settingsPath, key, value, defaultVal string) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(settingsPath, out, 0640)
+	return writeFileAtomic(settingsPath, out, 0600)
 }
 
 func retrieveScalarValue(mapping *yaml.Node, keys []string) string {

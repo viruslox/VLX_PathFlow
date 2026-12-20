@@ -23,7 +23,7 @@ func handleConfigurationFiles(configDir, etcDir string) {
 			targetPath := filepath.Join(etcDir, targetName)
 
 			if _, err := os.Stat(targetPath); os.IsNotExist(err) {
-				if err := copyFile(path, targetPath, 0640); err != nil {
+				if err := copyFile(path, targetPath, 0600); err != nil {
 					log.Printf("Failed to copy template %s to %s: %v", path, targetPath, err)
 				} else {
 					fmt.Printf("Copied %s to %s\n", d.Name(), targetPath)
@@ -123,7 +123,7 @@ func MergeConfigFile(existingPath, templatePath string) error {
 	}
 	if hasKeyVal {
 		merged := MergeKeyValueContent(string(templateData), string(existingData))
-		return writeFileAtomic(existingPath, []byte(merged), 0640)
+		return writeFileAtomic(existingPath, []byte(merged), 0600)
 	}
 
 	var existingNode yaml.Node
@@ -151,7 +151,7 @@ func MergeConfigFile(existingPath, templatePath string) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(existingPath, outData, 0640)
+	return writeFileAtomic(existingPath, outData, 0600)
 }
 
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
@@ -215,13 +215,13 @@ func mergeNodes(dst, src *yaml.Node) {
 			dstKeyNode := dst.Content[j]
 			dstVal := dst.Content[j+1]
 
-			if srcKeyNode.HeadComment != "" {
+			if dstKeyNode.HeadComment == "" && srcKeyNode.HeadComment != "" {
 				dstKeyNode.HeadComment = srcKeyNode.HeadComment
 			}
-			if srcKeyNode.LineComment != "" {
+			if dstKeyNode.LineComment == "" && srcKeyNode.LineComment != "" {
 				dstKeyNode.LineComment = srcKeyNode.LineComment
 			}
-			if srcKeyNode.FootComment != "" {
+			if dstKeyNode.FootComment == "" && srcKeyNode.FootComment != "" {
 				dstKeyNode.FootComment = srcKeyNode.FootComment
 			}
 

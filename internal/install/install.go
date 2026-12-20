@@ -27,10 +27,16 @@ func Run() {
 	varDir := filepath.Join(baseDir, "var")
 	staticDir := filepath.Join(baseDir, "static")
 
-	for _, dir := range []string{baseDir, binDir, etcDir, varDir, staticDir} {
+	for _, dir := range []string{baseDir, binDir, staticDir} {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			log.Fatalf("Failed to create directory %s: %v", dir, err)
 		}
+	}
+	for _, dir := range []string{etcDir, varDir} {
+		if err := os.MkdirAll(dir, 0750); err != nil {
+			log.Fatalf("Failed to create directory %s: %v", dir, err)
+		}
+		_ = os.Chmod(dir, 0750)
 	}
 	fmt.Println("Created installation directories in", baseDir)
 
