@@ -45,6 +45,9 @@ type DeployOptions struct {
 func DefaultDeployOptions() DeployOptions {
 	srcDir := "."
 	if exe, err := os.Executable(); err == nil {
+		if resolved, rErr := filepath.EvalSymlinks(exe); rErr == nil {
+			exe = resolved
+		}
 		srcDir = filepath.Dir(exe)
 	}
 	return DeployOptions{

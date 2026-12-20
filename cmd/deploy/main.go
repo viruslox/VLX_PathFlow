@@ -19,7 +19,7 @@ func main() {
 	baseDirFlag := flag.String("base-dir", opts.BaseDir, "Target installation directory")
 
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage (as root): ./deploy [options]\n\n")
+		fmt.Fprintf(os.Stderr, "Usage (as root): /home/<user>/Projects/VLX_PathFlow/deploy [options]\n\n")
 		fmt.Fprintf(os.Stderr, "Unified installer, updater, and environment doctor for VLX_PathFlow.\n\n")
 		flag.PrintDefaults()
 	}
